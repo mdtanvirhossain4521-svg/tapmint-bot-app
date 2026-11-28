@@ -7,7 +7,7 @@ import re
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, quote
 
 from flask import Flask, jsonify, make_response, request
 
@@ -18,6 +18,8 @@ ADMIN_KEY = os.environ.get("TAPMINT_ADMIN_KEY", "TAPMINT_ADMIN_99")
 MASTER_REF = os.environ.get("TAPMINT_MASTER_REF", "ref_tapmint99bot")
 SECRET_SALT = os.environ.get("TAPMINT_SECRET_SALT", "tapmint_secret_salt_2026")
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "TapMint99Bot").strip().lstrip("@")
+TELEGRAM_GROUP_INVITE_URL = "https://t.me/+Q5Mj76ohP_M4OTBl"
 
 GENERAL_MIN_WITHDRAW_PTS = 1500
 BINANCE_MIN_WITHDRAW_PTS = 15000
@@ -77,6 +79,14 @@ for _idx in range(100):
         provider = "Monetag"
         url = MONETAG_LINKS[(_idx // 2) % len(MONETAG_LINKS)]
     TASK_SCHEDULE_100.append({"task_index": _idx + 1, "provider": provider, "url": url})
+
+
+def build_telegram_start_link(ref_code: str) -> str:
+    clean_bot = (TELEGRAM_BOT_USERNAME or "TapMint99Bot").strip().lstrip("@")
+    clean_ref = re.sub(r"[^a-zA-Z0-9_-]", "", (ref_code or "").strip())[:64]
+    if clean_ref:
+        return f"https://t.me/{clean_bot}?start={quote(clean_ref)}"
+    return f"https://t.me/{clean_bot}"
 
 
 def get_task_ad_info(session_num: int, task_num: int) -> dict:
@@ -724,6 +734,7 @@ def build_bootstrap(conn: sqlite3.Connection, user_id: str) -> dict:
     tg_id_val = (u["telegram_id"] or "").strip()
     tg_user_val = (u["telegram_username"] or "").strip().lstrip("@")
     is_tg_ver = bool(int(u["is_telegram_verified"] or 0) == 1 and tg_id_val)
+    ref_code_val = f"tg_{tg_id_val}" if tg_id_val else u["user_id"]
 
     return {
         "ok": True,
@@ -769,6 +780,8 @@ def build_bootstrap(conn: sqlite3.Connection, user_id: str) -> dict:
             "total_referrals": int(total_refs),
             "active_referrals": int(active_refs),
             "current_bonus_pts": int(ref_bonus),
+            "bot_username": TELEGRAM_BOT_USERNAME,
+            "telegram_link": build_telegram_start_link(ref_code_val),
         },
         "withdraw_rules": {
             "general_min_pts": GENERAL_MIN_WITHDRAW_PTS,
@@ -1444,8 +1457,7 @@ def api_admin_overview():
             "SELECT * FROM note_khata ORDER BY id DESC LIMIT 100"
         ).fetchall()
 
-        base_host = request.host_url.rstrip("/")
-        master_affiliate_link = f"{base_host}/?ref={MASTER_REF}"
+        master_affiliate_link = build_telegram_start_link(MASTER_REF)
 
         return jsonify({
             "ok": True,
@@ -1465,6 +1477,7 @@ def api_admin_overview():
             "master_affiliate": {
                 "code": MASTER_REF,
                 "link": master_affiliate_link,
+                "bot_username": TELEGRAM_BOT_USERNAME,
                 "users_count": int(master_ref_count),
             },
             "site_settings": settings,
@@ -1671,6 +1684,7 @@ MINI_APP_HTML = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>TapMint</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src='//libtl.com/sdk.js' data-zone='12352643' data-sdk='show_12352643'></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
   body {
@@ -1679,6 +1693,32 @@ MINI_APP_HTML = """<!DOCTYPE html>
     min-height: 100vh;
     padding-bottom: 108px;
   }
+  body.tg-gate-locked { overflow: hidden; height: 100vh; }
+  .tg-join-gate-backdrop {
+    position: fixed; inset: 0; z-index: 9999;
+    background: rgba(3, 8, 12, 0.96); backdrop-filter: blur(10px);
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  .tg-join-gate-backdrop.unlocked { display: none; }
+  .tg-join-gate-card {
+    width: 100%; max-width: 390px; text-align: center;
+    background: linear-gradient(175deg, #1d353e 0%, #0d181d 100%);
+    border: 1.5px solid rgba(56, 189, 248, 0.45);
+    border-bottom: 4px solid #04090c;
+    border-radius: 22px; padding: 20px 16px;
+    box-shadow: 0 22px 50px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  .tg-join-gate-title { font-size: 19px; font-weight: 900; color: #ffffff; margin-top: 8px; }
+  .tg-join-gate-desc { font-size: 12.5px; color: #cbd5e1; line-height: 1.5; margin-top: 8px; margin-bottom: 14px; }
+  .tg-join-gate-link {
+    display: block; width: 100%; text-decoration: none;
+    border: 1px solid #7dd3fc; border-bottom: 4px solid #0369a1;
+    border-radius: 15px; padding: 12px 14px; margin-bottom: 10px;
+    background: linear-gradient(180deg, #38bdf8 0%, #0284c7 70%, #0369a1 100%);
+    color: #f8fafc; font-weight: 800; font-size: 14px;
+    box-shadow: 0 9px 20px rgba(2, 132, 199, 0.36);
+  }
+  .tg-join-gate-warn { font-size: 11.5px; color: #fbbf24; margin-top: 10px; min-height: 16px; font-weight: 700; }
   .phone-frame { max-width: 430px; margin: 0 auto; padding: 10px 14px 20px; }
   .tg-top {
     display: flex; align-items: center; justify-content: space-between;
@@ -2173,7 +2213,23 @@ MINI_APP_HTML = """<!DOCTYPE html>
   }
 </style>
 </head>
-<body>
+<body class="tg-gate-locked">
+<div class="tg-join-gate-backdrop" id="tg-join-gate">
+  <div class="tg-join-gate-card">
+    <div style="font-size:38px;">📢</div>
+    <div class="tg-join-gate-title">গ্রুপে জয়েন করুন</div>
+    <div class="tg-join-gate-desc">
+      TapMint সাইটের মূল পেজ বা হোম পেজে যেতে হলে আগে আমাদের অফিশিয়াল টেলিগ্রাম গ্রুপে জয়েন করতে হবে।
+    </div>
+    <a class="tg-join-gate-link" id="tg-gate-join-link" href="{{TG_GROUP_INVITE_PLACEHOLDER}}" target="_blank" rel="noopener noreferrer" onclick="markGroupLinkClicked()">
+      ✈ টেলিগ্রাম গ্রুপে জয়েন করুন
+    </a>
+    <button class="btn-3d-green" type="button" onclick="confirmGroupJoined()">
+      ✓ আমি গ্রুপে জয়েন করেছি
+    </button>
+    <div class="tg-join-gate-warn" id="tg-gate-warn"></div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <div class="modal-bg" id="account-modal" onclick="if(event.target===this)closeAccountModal()">
@@ -2455,7 +2511,7 @@ MINI_APP_HTML = """<!DOCTYPE html>
     </div>
 
     <div class="card-3d">
-      <div style="font-size:14px;font-weight:800;margin-bottom:8px;">3D Referral Link</div>
+      <div style="font-size:14px;font-weight:800;margin-bottom:8px;">Telegram Bot Referral Link</div>
       <input class="ref-link-inp" id="ref-url" readonly />
       <div class="ref-btn-pair">
         <button class="btn-3d-green" style="padding:11px 10px;font-size:13px;" onclick="copyRef()">📋 Copy Link</button>
@@ -2465,7 +2521,7 @@ MINI_APP_HTML = """<!DOCTYPE html>
 
     <div class="ref-rules-card">
       <div style="font-size:15px;font-weight:800;color:#ffffff;">নিয়মাবলী & শর্ত</div>
-      <div class="ref-rule-item">1. আপনার লিংক বন্ধুদের সাথে শেয়ার করুন।</div>
+      <div class="ref-rule-item">1. আপনার লিংক বন্ধুদের সাথে শেয়ার করুন — ক্লিক করলে সরাসরি টেলিগ্রাম বটে খুলবে।</div>
       <div class="ref-rule-item">2. বন্ধু জয়েন করে কমপক্ষে ৫টি টাস্ক শেষ করলে অ্যাক্টিভ গণ্য হবে।</div>
       <div class="ref-rule-item">3. প্রতিটি অ্যাক্টিভ রেফারেলে +৫% বোনাস (সর্বোচ্চ ৩০%) ও ২য় স্তরের কমিশন।</div>
     </div>
@@ -2562,6 +2618,8 @@ MINI_APP_HTML = """<!DOCTYPE html>
 
 <script>
 const API_BASE = window.location.origin;
+const BOT_USERNAME = "{{BOT_USERNAME_PLACEHOLDER}}";
+const TG_GROUP_INVITE_URL = "{{TG_GROUP_INVITE_PLACEHOLDER}}";
 const qp = new URLSearchParams(window.location.search);
 const tgWebApp = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
 if (tgWebApp) {
@@ -2590,6 +2648,66 @@ const NAME = (TG_USER_OBJ && TG_USER_OBJ.id)
 const REF = (tgWebApp && tgWebApp.initDataUnsafe && tgWebApp.initDataUnsafe.start_param)
   ? String(tgWebApp.initDataUnsafe.start_param)
   : (qp.get("ref") || "");
+
+const GROUP_GATE_STORAGE_KEY = "tapmint_tg_group_joined_" + USER;
+let groupJoinClicked = false;
+
+function isGroupGateUnlocked() {
+  try { return localStorage.getItem(GROUP_GATE_STORAGE_KEY) === "1"; } catch (_) { return false; }
+}
+
+function applyGroupGateState() {
+  const gateEl = document.getElementById("tg-join-gate");
+  const unlocked = isGroupGateUnlocked();
+  if (unlocked) {
+    if (gateEl) gateEl.classList.add("unlocked");
+    document.body.classList.remove("tg-gate-locked");
+  } else {
+    if (gateEl) gateEl.classList.remove("unlocked");
+    document.body.classList.add("tg-gate-locked");
+  }
+}
+
+function markGroupLinkClicked() {
+  groupJoinClicked = true;
+  const warnEl = document.getElementById("tg-gate-warn");
+  if (warnEl) warnEl.textContent = "গ্রুপে জয়েন সম্পন্ন হলে নিচের 'আমি গ্রুপে জয়েন করেছি' বাটনে চাপুন।";
+}
+
+function confirmGroupJoined() {
+  const warnEl = document.getElementById("tg-gate-warn");
+  if (!groupJoinClicked) {
+    if (warnEl) warnEl.textContent = "আগে 'টেলিগ্রাম গ্রুপে জয়েন করুন' বাটনে চাপুন!";
+    return;
+  }
+  try { localStorage.setItem(GROUP_GATE_STORAGE_KEY, "1"); } catch (_) {}
+  applyGroupGateState();
+  initMainAppAfterGate();
+}
+
+applyGroupGateState();
+
+// In-App Interstitial
+if (typeof window.show_12352643 === "function") {
+  try {
+    show_12352643({
+      type: 'inApp',
+      inAppSettings: {
+        frequency: 2,
+        capping: 0.1,
+        interval: 30,
+        timeout: 5,
+        everyPage: false
+      }
+    });
+  } catch (_) {}
+}
+
+function makeBotRefLink(refCode) {
+  const bot = (BOT_USERNAME || "TapMint99Bot").replace(/^@/, "");
+  const cleanCode = String(refCode || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+  return cleanCode ? `https://t.me/${bot}?start=${encodeURIComponent(cleanCode)}` : `https://t.me/${bot}`;
+}
 
 function safeHeaderVal(v) {
   return String(v || "").replace(/[^\x20-\x7E]/g, "").trim();
@@ -2667,7 +2785,7 @@ let ST = {
   mining: { max_daily: 6, claims_today: 0, next_claim_at: "" },
   unlocked_session: 1,
   task_sessions: DEFAULT_SESSIONS,
-  referral: { total_referrals: 0, active_referrals: 0, current_bonus_pts: 0 },
+  referral: { total_referrals: 0, active_referrals: 0, current_bonus_pts: 0, telegram_link: makeBotRefLink(TG_ID ? ("tg_" + TG_ID) : USER) },
   withdraw_rules: {
     general_min_pts: 1500,
     binance_min_pts: 15000,
@@ -2943,7 +3061,9 @@ function draw() {
     document.getElementById("ref-act").textContent = actCount;
     document.getElementById("ref-pts").textContent = `+${boostPct}% Boost`;
     const refParam = u.telegram_id ? ("tg_" + u.telegram_id) : (u.user_id || USER);
-    document.getElementById("ref-url").value = `${API_BASE}/?ref=${encodeURIComponent(refParam)}`;
+    document.getElementById("ref-url").value = (ST.referral && ST.referral.telegram_link)
+      ? ST.referral.telegram_link
+      : makeBotRefLink(refParam);
 
     if (ST.wallet && ST.wallet.connected) {
       document.getElementById("w-conn").textContent =
@@ -3050,6 +3170,18 @@ async function startTask(sNum, tNum) {
     if (btn) btn.disabled = false;
     return;
   }
+
+  // Rewarded Popup
+  if (typeof window.show_12352643 === "function") {
+    try {
+      show_12352643('pop').then(() => {
+        // user watch ad till the end or close it in interstitial format
+      }).catch(e => {
+        // user get error during playing ad
+      });
+    } catch (_) {}
+  }
+
   if (op.launch_url) {
     try { window.open(op.launch_url, "_blank", "noopener,noreferrer"); } catch (_) {}
   }
@@ -3092,6 +3224,16 @@ async function doSpin() {
     : "Try Again (+0 PTS)";
 
   setTimeout(async () => {
+    // Rewarded interstitial
+    if (typeof window.show_12352643 === "function") {
+      try {
+        show_12352643().then(() => {
+          // You need to add your user reward function here, which will be executed after the user watches the ad.
+          // For more details, please refer to the detailed instructions.
+          alert('You have seen an ad!');
+        });
+      } catch (_) {}
+    }
     notify(r.pts_earned > 0 ? `+${r.pts_earned} PTS added!` : "Try Again today!");
     await loadApp();
   }, 2500);
@@ -3393,6 +3535,18 @@ async function launchGameAdWindow() {
   if (!GM.token) return;
   GM.adOpenedAtMs = Date.now();
   await apiPost("/api/game/ad-open", { session_token: GM.token }, "Ad open error");
+
+  // Rewarded Popup
+  if (typeof window.show_12352643 === "function") {
+    try {
+      show_12352643('pop').then(() => {
+        // user watch ad till the end or close it in interstitial format
+      }).catch(e => {
+        // user get error during playing ad
+      });
+    } catch (_) {}
+  }
+
   if (GM.adUrl) {
     try { window.open(GM.adUrl, "_blank", "noopener,noreferrer"); } catch (_) {}
   }
@@ -3457,12 +3611,12 @@ function copyRef() {
   const el = document.getElementById("ref-url");
   el.select();
   navigator.clipboard?.writeText(el.value);
-  notify("Referral link copied");
+  notify("Telegram Bot referral link copied");
 }
 
 function shareTelegram() {
   const link = document.getElementById("ref-url").value;
-  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("TapMint এ জয়েন করে টাস্ক, মাইনিং ও গেম খেলে পয়েন্ট আয় করুন!")}`;
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("TapMint টেলিগ্রাম বটে জয়েন করে টাস্ক, মাইনিং ও গেম খেলে পয়েন্ট আয় করুন!")}`;
   try { window.open(shareUrl, "_blank", "noopener,noreferrer"); } catch (_) {}
 }
 
@@ -3516,6 +3670,7 @@ async function reqWithdraw() {
 }
 
 async function loadApp() {
+  if (!isGroupGateUnlocked()) return;
   try {
     const q = new URLSearchParams({
       user_id: USER,
@@ -3541,19 +3696,28 @@ async function loadApp() {
   draw();
 }
 
-renderWheelSvg();
-draw();
+let mainAppInitialized = false;
+function initMainAppAfterGate() {
+  if (mainAppInitialized || !isGroupGateUnlocked()) return;
+  mainAppInitialized = true;
+  renderWheelSvg();
+  draw();
 
-setInterval(() => {
-  drawSpinClock();
-  drawMiningUi();
-  drawSessions();
-}, 1000);
+  setInterval(() => {
+    drawSpinClock();
+    drawMiningUi();
+    drawSessions();
+  }, 1000);
 
-loadApp();
+  loadApp();
+}
+
+if (isGroupGateUnlocked()) {
+  initMainAppAfterGate();
+}
 </script>
 </body>
-</html>"""
+</html>""".replace("{{BOT_USERNAME_PLACEHOLDER}}", TELEGRAM_BOT_USERNAME or "TapMint99Bot").replace("{{TG_GROUP_INVITE_PLACEHOLDER}}", TELEGRAM_GROUP_INVITE_URL)
 
 
 ADMIN_3D_HTML = """<!DOCTYPE html>
@@ -4246,91 +4410,85 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
         <div class="m-big-num gold" id="nk-res-bal">0 PTS</div>
         <div class="pill-gold-tag" id="nk-tier3-pill">Tier3 Units: 0</div>
       </div>
-      <div class="m-card-foot">অ্যাড ইনফ্লো, উইথড্র ফি ও পেআউট লেজার ব্যালেন্স</div>
+      <div class="m-card-foot">Tier-3 Ad Inflow + Withdraw Fee Inflow - Approved Payout Outflow</div>
     </div>
 
     <div class="m-card-3d">
-      <div class="m-card-title" style="color:#ffffff;margin-bottom:10px;">➕ নোট খাতায় নতুন এন্ট্রি লিখুন</div>
+      <div class="m-card-title" style="color:#ffffff;margin-bottom:10px;">➕ নোট খাতায় নতুন এন্ট্রি যুক্ত করুন</div>
       <select class="sel-3d" id="nk-type">
-        <option value="tier3_ad_inflow">Tier 3 Ad Inflow (+)</option>
+        <option value="tier3_ad_inflow">Tier-3 Ad Inflow (+)</option>
         <option value="withdraw_fee_inflow">Withdraw Fee Inflow (+)</option>
-        <option value="withdraw_approved_outflow">Withdraw Payout Outflow (-)</option>
+        <option value="withdraw_approved_outflow">Withdraw Approved Outflow (-)</option>
       </select>
-      <input class="inp-3d" type="number" id="nk-gross" placeholder="Gross PTS" />
-      <input class="inp-3d" type="number" id="nk-fee" placeholder="Fee PTS" />
-      <input class="inp-3d" type="number" id="nk-net" placeholder="Net PTS" />
-      <input class="inp-3d" type="text" id="nk-note" placeholder="নোট খাতার বিবরণ লিখুন..." />
-      <button class="btn-3d-full" onclick="addKhata()">💾 নোট খাতায় সেভ করুন</button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <input class="inp-3d" type="number" id="nk-gross" placeholder="Gross PTS" value="500" />
+        <input class="inp-3d" type="number" id="nk-fee" placeholder="Fee PTS" value="25" />
+      </div>
+      <input class="inp-3d" type="number" id="nk-net" placeholder="Net PTS" value="475" />
+      <input class="inp-3d" id="nk-note" placeholder="নোট / বিবরণ (যেমন: Tier3 Ad Batch)" />
+      <button class="btn-3d-full" onclick="addKhataEntry()">💾 Save Khata Entry</button>
     </div>
 
     <div class="m-card-3d">
-      <div class="m-card-title" style="color:#ffffff;margin-bottom:10px;">📜 সাম্প্রতিক নোট খাতা হিসাব</div>
-      <div id="nk-ledger-box">
-        <div class="m-card-foot">কোনো এন্ট্রি নেই।</div>
-      </div>
+      <div class="m-card-title" style="color:#ffffff;margin-bottom:10px;">📜 সাম্প্রতিক নোট খাতা লেজার</div>
+      <div id="nk-ledger-box"><div class="m-card-foot">কোনো লেজার এন্ট্রি নেই।</div></div>
     </div>
   </section>
 
   <section class="view-sec" id="sec-live">
     <div class="m-card-3d">
-      <div class="m-card-top" style="margin-bottom:8px;">
-        <div class="m-card-title" style="color:#ffffff;">⚡ লাইভ ইউজার আর্নিং ফিড (কে কত আয় করছে)</div>
-        <div class="pill-off-mint">Live 5s</div>
+      <div class="m-card-top" style="margin-bottom:10px;">
+        <div class="m-card-title" style="color:#ffffff;">⚡ লাইভ ইউজার আর্নিং ফিড</div>
+        <div class="pill-live-cyan">Real-Time</div>
       </div>
       <div class="filter-bar" id="live-filter-bar">
-        <button class="f-chip active" onclick="setLiveFilter('all', this)">All</button>
-        <button class="f-chip" onclick="setLiveFilter('task', this)">📋 Tasks</button>
-        <button class="f-chip" onclick="setLiveFilter('game', this)">🎮 Games</button>
-        <button class="f-chip" onclick="setLiveFilter('spin', this)">🎡 Spin</button>
-        <button class="f-chip" onclick="setLiveFilter('mining', this)">⛏ Mining</button>
-        <button class="f-chip" onclick="setLiveFilter('refer', this)">👥 Refer</button>
+        <button class="f-chip active" data-cat="all" onclick="setLiveFilter('all')">All</button>
+        <button class="f-chip" data-cat="task" onclick="setLiveFilter('task')">Tasks</button>
+        <button class="f-chip" data-cat="game" onclick="setLiveFilter('game')">Games</button>
+        <button class="f-chip" data-cat="mining" onclick="setLiveFilter('mining')">Mining</button>
+        <button class="f-chip" data-cat="spin" onclick="setLiveFilter('spin')">Spin</button>
+        <button class="f-chip" data-cat="refer" onclick="setLiveFilter('refer')">Refer</button>
       </div>
-      <div id="live-feed-box">
-        <div class="m-card-foot">অ্যাডমিন কী দিয়ে আনলক করলে লাইভ আয় দেখা যাবে।</div>
-      </div>
+      <div id="live-feed-box"><div class="m-card-foot">লাইভ ফিড লোড হচ্ছে...</div></div>
     </div>
   </section>
 
   <section class="view-sec" id="sec-control">
     <div class="m-card-3d">
-      <div class="m-card-title" style="color:#ffffff;margin-bottom:10px;">🔗 Master / Affiliate রেফারেল লিংক</div>
-      <input class="inp-3d" id="master-link-inp" readonly placeholder="Unlock panel to load link" />
-      <button class="btn-3d-full" onclick="copyMasterLink()">📋 Copy Master Referral Link</button>
-      <div class="m-card-foot" style="margin-top:8px;" id="master-link-meta">Joined via Master Link: 0</div>
+      <div class="m-card-title" style="color:#ffffff;margin-bottom:10px;">🛠 সাইট কন্ট্রোল ও রিওয়ার্ড সেটিংস</div>
+      <label style="font-size:12px;color:#cbd5e1;display:block;margin-bottom:4px;">Maintenance Mode</label>
+      <select class="sel-3d" id="sc-maint">
+        <option value="0">0 - Site Live (Normal)</option>
+        <option value="1">1 - Under Maintenance</option>
+      </select>
+      <label style="font-size:12px;color:#cbd5e1;display:block;margin-bottom:4px;">New User Registration</label>
+      <select class="sel-3d" id="sc-allow-new">
+        <option value="1">1 - Allow New Users</option>
+        <option value="0">0 - Pause New Users</option>
+      </select>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+        <div>
+          <label style="font-size:11px;color:#94a3b8;display:block;margin-bottom:3px;">Task PTS</label>
+          <input class="inp-3d" type="number" id="sc-task-pts" value="1" />
+        </div>
+        <div>
+          <label style="font-size:11px;color:#94a3b8;display:block;margin-bottom:3px;">Game PTS</label>
+          <input class="inp-3d" type="number" id="sc-game-pts" value="2" />
+        </div>
+        <div>
+          <label style="font-size:11px;color:#94a3b8;display:block;margin-bottom:3px;">Ref Bonus</label>
+          <input class="inp-3d" type="number" id="sc-ref-pts" value="25" />
+        </div>
+      </div>
+      <label style="font-size:12px;color:#cbd5e1;display:block;margin-bottom:4px;">Announcement Banner Text</label>
+      <input class="inp-3d" id="sc-ann" placeholder="TapMint Live Rewards Hub Active" />
+      <button class="btn-3d-full" onclick="saveSiteControl()">💾 Save Site Control</button>
     </div>
 
     <div class="m-card-3d">
-      <div class="m-card-title" style="color:#ffffff;margin-bottom:10px;">⚙ সম্পূর্ণ সাইট ও রিওয়ার্ড কন্ট্রোল</div>
-      <label style="font-size:11px;color:#94a3b8;">Site Live / Maintenance Status</label>
-      <select class="sel-3d" id="sc-maint">
-        <option value="0">Site: Live (0)</option>
-        <option value="1">Maintenance Mode (1)</option>
-      </select>
-
-      <label style="font-size:11px;color:#94a3b8;">New User Registration</label>
-      <select class="sel-3d" id="sc-newu">
-        <option value="1">Allow New Users (1)</option>
-        <option value="0">Pause New Users (0)</option>
-      </select>
-
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
-        <div>
-          <label style="font-size:10.5px;color:#94a3b8;">Task PTS</label>
-          <input class="inp-3d" type="number" id="sc-tpts" value="1" />
-        </div>
-        <div>
-          <label style="font-size:10.5px;color:#94a3b8;">Game PTS</label>
-          <input class="inp-3d" type="number" id="sc-gpts" value="2" />
-        </div>
-        <div>
-          <label style="font-size:10.5px;color:#94a3b8;">Ref PTS</label>
-          <input class="inp-3d" type="number" id="sc-rpts" value="25" />
-        </div>
-      </div>
-
-      <label style="font-size:11px;color:#94a3b8;">Announcement Notice</label>
-      <input class="inp-3d" type="text" id="sc-ann" placeholder="Site notice text" />
-      <button class="btn-3d-full" onclick="saveSiteControl()">✅ Save All Site Settings</button>
+      <div class="m-card-title" style="color:#ffffff;margin-bottom:8px;">🔗 মাস্টার অ্যাফিলিয়েট লিংক</div>
+      <input class="inp-3d" id="aff-link-inp" readonly value="https://t.me/TapMint99Bot?start=ref_tapmint99bot" />
+      <div class="m-card-foot" id="aff-count-txt">Master Ref Users: 0</div>
     </div>
   </section>
 </div>
@@ -4338,46 +4496,56 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
 <nav class="adm-bnav">
   <div class="adm-bnav-in">
     <button class="ab-item active" id="ab-overview" onclick="goAdmTab('overview')"><span>📊</span>ওভারভিউ</button>
-    <button class="ab-item" id="ab-wallet" onclick="goAdmTab('wallet')"><span>🔐</span>ওয়ালেট</button>
+    <button class="ab-item" id="ab-wallet" onclick="goAdmTab('wallet')"><span>👛</span>ওয়ালেট</button>
     <button class="ab-item" id="ab-khata" onclick="goAdmTab('khata')"><span>📒</span>নোট খাতা</button>
-    <button class="ab-item" id="ab-live" onclick="goAdmTab('live')"><span>⚡</span>লাইভ ফিড</button>
-    <button class="ab-item" id="ab-control" onclick="goAdmTab('control')"><span>⚙</span>কন্ট্রোল</button>
+    <button class="ab-item" id="ab-live" onclick="goAdmTab('live')"><span>⚡</span>লাইভ</button>
+    <button class="ab-item" id="ab-control" onclick="goAdmTab('control')"><span>🛠</span>কন্ট্রোল</button>
   </div>
 </nav>
 
 <script>
-let UNLOCKED = false;
-let LIVE_FILTER = "all";
-let LAST_LIVE_FEED = [];
+const API = window.location.origin;
+const KEY_STORAGE = "tapmint_admin_key_v1";
+let ADM_DATA = null;
+let LIVE_CAT = "all";
 
-function notifyAdm(msg) {
+function admNotify(msg) {
   const el = document.getElementById("adm-toast");
-  if (!el) return;
   el.textContent = msg;
   el.style.display = "block";
   clearTimeout(window._at);
-  window._at = setTimeout(() => { el.style.display = "none"; }, 2800);
+  window._at = setTimeout(() => { el.style.display = "none"; }, 3000);
 }
 
-function getKey() {
-  return document.getElementById("adm-key").value.trim();
+function getAdmKey() {
+  return (document.getElementById("adm-key").value || localStorage.getItem(KEY_STORAGE) || "").trim();
 }
 
 function goAdmTab(tab) {
-  document.querySelectorAll(".view-sec").forEach(s => s.classList.remove("active"));
-  document.querySelectorAll(".ab-item").forEach(b => b.classList.remove("active"));
-  const sec = document.getElementById("sec-" + tab);
-  const btn = document.getElementById("ab-" + tab);
-  if (sec) sec.classList.add("active");
-  if (btn) btn.classList.add("active");
+  ["overview", "wallet", "khata", "live", "control"].forEach(k => {
+    const sec = document.getElementById("sec-" + k);
+    if (sec) sec.classList.toggle("active", k === tab);
+    const ab = document.getElementById("ab-" + k);
+    if (ab) ab.classList.toggle("active", k === tab);
+  });
+  const segOv = document.getElementById("seg-overview");
+  const segWa = document.getElementById("seg-wallet");
+  if (segOv) segOv.classList.toggle("active", tab === "overview");
+  if (segWa) segWa.classList.toggle("active", tab === "wallet");
+  if (ADM_DATA) renderAdmin(ADM_DATA);
+}
 
-  document.getElementById("seg-overview").classList.toggle("active", tab === "overview");
-  document.getElementById("seg-wallet").classList.toggle("active", tab === "wallet");
+function setLiveFilter(cat) {
+  LIVE_CAT = cat;
+  document.querySelectorAll("#live-filter-bar .f-chip").forEach(b => {
+    b.classList.toggle("active", b.dataset.cat === cat);
+  });
+  if (ADM_DATA) renderLiveFeed(ADM_DATA.live_earnings || []);
 }
 
 function openNewUserModal(prefillUid = "", prefillName = "") {
-  document.getElementById("nu-uid").value = prefillUid || "";
-  document.getElementById("nu-name").value = prefillName || "";
+  document.getElementById("nu-uid").value = prefillUid;
+  document.getElementById("nu-name").value = prefillName;
   document.getElementById("nu-pts").value = "100";
   document.getElementById("new-user-modal").classList.add("open");
 }
@@ -4386,78 +4554,114 @@ function closeNewUserModal() {
   document.getElementById("new-user-modal").classList.remove("open");
 }
 
+async function admPost(path, payload) {
+  const k = getAdmKey();
+  const res = await fetch(API + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Admin-Key": k },
+    body: JSON.stringify(payload || {}),
+  });
+  return await res.json();
+}
+
 async function submitNewUser() {
-  const k = getKey();
-  if (!k) return notifyAdm("আগে Admin Key দিয়ে আনলক করুন");
   const uid = document.getElementById("nu-uid").value.trim();
   const uname = document.getElementById("nu-name").value.trim();
   const delta = parseInt(document.getElementById("nu-pts").value || "0", 10);
-  if (!uid) return notifyAdm("User ID দিন");
-
-  const r = await fetch("/api/admin/user-balance", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Key": k },
-    body: JSON.stringify({ user_id: uid, username: uname, delta_pts: delta })
-  }).then(x => x.json()).catch(() => ({ ok: false }));
-
+  if (!uid) return admNotify("User ID / TG ID দিন");
+  const r = await admPost("/api/admin/user-balance", { user_id: uid, username: uname, delta_pts: delta });
   if (r.ok) {
     closeNewUserModal();
-    notifyAdm(`User ${uid} আপডেট হয়েছে (Balance: ${r.new_balance} PTS)`);
+    admNotify(`Updated ${uid} • Balance: ${r.new_balance} PTS`);
     await loadPanel(false);
   } else {
-    notifyAdm(r.error || "Failed");
+    admNotify(r.error || "Error");
   }
 }
 
-function setLiveFilter(cat, btnEl) {
-  LIVE_FILTER = cat;
-  document.querySelectorAll("#live-filter-bar .f-chip").forEach(c => c.classList.remove("active"));
-  if (btnEl) btnEl.classList.add("active");
-  renderLiveFeed();
+async function saveSiteControl() {
+  const payload = {
+    maintenance_mode: parseInt(document.getElementById("sc-maint").value, 10),
+    allow_new_users: parseInt(document.getElementById("sc-allow-new").value, 10),
+    task_reward_pts: parseInt(document.getElementById("sc-task-pts").value || "1", 10),
+    game_reward_pts: parseInt(document.getElementById("sc-game-pts").value || "2", 10),
+    referral_bonus_pts: parseInt(document.getElementById("sc-ref-pts").value || "25", 10),
+    announcement_text: document.getElementById("sc-ann").value.trim(),
+  };
+  const r = await admPost("/api/admin/site-control", payload);
+  if (r.ok) {
+    admNotify("Site settings saved");
+    await loadPanel(false);
+  } else {
+    admNotify(r.error || "Save failed");
+  }
 }
 
-function renderLiveFeed() {
-  const box = document.getElementById("live-feed-box");
-  if (!box) return;
-  const rows = LIVE_FILTER === "all"
-    ? LAST_LIVE_FEED
-    : LAST_LIVE_FEED.filter(x => x.category === LIVE_FILTER);
+async function addKhataEntry() {
+  const payload = {
+    entry_type: document.getElementById("nk-type").value,
+    gross_pts: parseInt(document.getElementById("nk-gross").value || "0", 10),
+    fee_pts: parseInt(document.getElementById("nk-fee").value || "0", 10),
+    net_pts: parseInt(document.getElementById("nk-net").value || "0", 10),
+    note_text: document.getElementById("nk-note").value.trim() || "নোট খাতা এন্ট্রি",
+  };
+  const r = await admPost("/api/admin/note-khata/add", payload);
+  if (r.ok) {
+    admNotify(`Khata saved • Reserve: ${r.reserve_balance_pts} PTS`);
+    await loadPanel(false);
+  } else {
+    admNotify(r.error || "Khata error");
+  }
+}
 
-  if (!rows.length) {
-    box.innerHTML = `<div class="m-card-foot">এই ফিল্টারে কোনো লাইভ এন্ট্রি নেই।</div>`;
+async function reviewWithdraw(wid, decision) {
+  const r = await admPost("/api/admin/withdraw/review", { withdraw_id: wid, decision });
+  if (r.ok) {
+    admNotify(`Withdraw #${wid} ${decision}`);
+    await loadPanel(false);
+  } else {
+    admNotify(r.error || "Review failed");
+  }
+}
+
+function renderLiveFeed(items) {
+  const box = document.getElementById("live-feed-box");
+  const filtered = LIVE_CAT === "all" ? items : items.filter(x => x.category === LIVE_CAT);
+  if (!filtered.length) {
+    box.innerHTML = `<div class="m-card-foot">এই ফিল্টারে কোনো লাইভ আর্নিং লগ নেই।</div>`;
     return;
   }
-
-  box.innerHTML = rows.map(r => {
-    const sign = r.pts_delta >= 0 ? "+" : "";
-    const color = r.pts_delta >= 0 ? "#4ade80" : "#f87171";
-    const tStr = (r.created_at || "").replace("T", " ").slice(11, 19);
-    return `
-      <div class="list-row">
-        <div>
-          <div style="font-size:13px;font-weight:800;color:#ffffff;">${r.username} <span style="font-size:11px;color:#64748b;">(${r.user_id})</span></div>
-          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Source: <strong style="color:#38bdf8;">${r.source_type}</strong> • ${tStr}</div>
-        </div>
-        <div style="font-size:14px;font-weight:900;color:${color};">${sign}${r.pts_delta} PTS</div>
+  box.innerHTML = filtered.slice(0, 25).map(it => `
+    <div class="list-row">
+      <div>
+        <div style="font-size:12.5px;font-weight:800;color:#ffffff;">${it.username} <span style="color:#94a3b8;font-weight:600;">(${it.user_id})</span></div>
+        <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Source: <strong style="color:#38bdf8;">${it.source_type}</strong> • ${String(it.created_at || "").slice(11, 19)}</div>
       </div>
-    `;
-  }).join("");
+      <div style="font-size:13px;font-weight:900;color:${it.pts_delta >= 0 ? "#4ade80" : "#f87171"};">${it.pts_delta >= 0 ? "+" : ""}${it.pts_delta} PTS</div>
+    </div>
+  `).join("");
 }
 
-function renderOverviewData(d) {
-  const totalU = parseInt(d.total_users || 0, 10);
-  const activeU = parseInt(d.active_users || 0, 10);
-  const offlineU = parseInt(d.offline_users || 0, 10);
-  const todayU = parseInt(d.today_new_users || 0, 10);
-  const sitePts = parseInt(d.total_earned_pts_all || 0, 10);
-  const todayPts = parseInt(d.today_earned_pts_all || 0, 10);
-  const circPts = parseInt(d.total_circulating_pts || 0, 10);
+function renderAdmin(d) {
+  const sc = d.site_settings || {};
+  const isMaint = parseInt(sc.maintenance_mode || 0, 10) === 1;
+  const isNewPaused = parseInt(sc.allow_new_users || 1, 10) === 0;
 
-  document.getElementById("ov-total-users").textContent = totalU.toLocaleString();
-  document.getElementById("ov-offline-pill").textContent = `Offline: ${offlineU.toLocaleString()}`;
-  document.getElementById("ov-active-users").textContent = activeU.toLocaleString();
-  document.getElementById("ov-today-users").textContent = todayU.toLocaleString();
-  document.getElementById("ov-today-pill").textContent = `+${todayU.toLocaleString()} আজকে জয়েন`;
+  document.getElementById("dot-site").classList.toggle("paused", isMaint);
+  document.getElementById("txt-site-status").textContent = isMaint ? "Site: Maintenance" : "Site: Live";
+  document.getElementById("dot-pay").classList.toggle("paused", isNewPaused);
+  document.getElementById("txt-pay-status").textContent = isNewPaused ? "New Users: Paused" : "Payouts: Active";
+
+  document.getElementById("ov-total-users").textContent = Number(d.total_users || 0).toLocaleString();
+  document.getElementById("ov-offline-pill").textContent = `Offline: ${Number(d.offline_users || 0).toLocaleString()}`;
+  document.getElementById("ov-active-users").textContent = Number(d.active_users || 0).toLocaleString();
+  document.getElementById("ov-today-users").textContent = Number(d.today_new_users || 0).toLocaleString();
+  document.getElementById("ov-today-pill").textContent = `+${Number(d.today_new_users || 0).toLocaleString()} আজকে জয়েন`;
+
+  const sitePts = Number(d.total_earned_pts_all || 0);
+  const circPts = Number(d.total_circulating_pts || 0);
+  const todayPts = Number(d.today_earned_pts_all || 0);
+
   document.getElementById("ov-site-pts").textContent = sitePts.toLocaleString();
   document.getElementById("ov-circ-pill").textContent = `Circulating: ${circPts.toLocaleString()}`;
   document.getElementById("ov-today-pts").textContent = todayPts.toLocaleString();
@@ -4465,252 +4669,169 @@ function renderOverviewData(d) {
   const st = d.source_totals || {};
   const tt = d.today_source_totals || {};
   ["task", "game", "mining", "spin", "refer"].forEach(k => {
-    const sEl = document.getElementById("s-" + k);
-    const tEl = document.getElementById("t-" + k);
-    if (sEl) sEl.textContent = parseInt(st[k] || 0, 10).toLocaleString();
-    if (tEl) tEl.textContent = `+${parseInt(tt[k] || 0, 10).toLocaleString()}`;
+    document.getElementById("s-" + k).textContent = Number(st[k] || 0).toLocaleString();
+    document.getElementById("t-" + k).textContent = `+${Number(tt[k] || 0).toLocaleString()}`;
   });
 
-  const ss = d.site_settings || {};
-  const isMaint = parseInt(ss.maintenance_mode || 0, 10) === 1;
-  document.getElementById("dot-site").classList.toggle("paused", isMaint);
-  document.getElementById("txt-site-status").textContent = isMaint ? "Site: Maintenance" : "Site: Live";
-  document.getElementById("sc-maint").value = String(parseInt(ss.maintenance_mode || 0, 10));
-  document.getElementById("sc-newu").value = String(parseInt(ss.allow_new_users ?? 1, 10));
-  document.getElementById("sc-tpts").value = ss.task_reward_pts ?? 1;
-  document.getElementById("sc-gpts").value = ss.game_reward_pts ?? 2;
-  document.getElementById("sc-rpts").value = ss.referral_bonus_pts ?? 25;
-  document.getElementById("sc-ann").value = ss.announcement_text || "";
-
-  const ma = d.master_affiliate || {};
-  document.getElementById("master-link-inp").value = ma.link || "";
-  document.getElementById("master-link-meta").textContent = `Master Code: ${ma.code || "ref_tapmint99bot"} • Joined via Master Link: ${ma.users_count || 0}`;
-
   const topBox = document.getElementById("top-users-box");
-  const hUsers = d.hardworking_users || [];
-  if (!hUsers.length) {
-    topBox.innerHTML = `<div class="m-card-foot">কোনো ইউজার নেই।</div>`;
+  const hw = d.hardworking_users || [];
+  if (!hw.length) {
+    topBox.innerHTML = `<div class="m-card-foot">কোনো ইউজার ডেটা পাওয়া যায়নি।</div>`;
   } else {
-    topBox.innerHTML = hUsers.map((u, i) => {
-      const b = u.breakdown || {};
-      const stDot = u.is_online ? `<span style="color:#4ade80;">● Online</span>` : `<span style="color:#64748b;">● Offline</span>`;
-      const tgInfo = u.telegram_id ? ` • TG: ${u.telegram_username ? ("@" + u.telegram_username + " / ") : ""}${u.telegram_id}` : "";
+    topBox.innerHTML = hw.slice(0, 12).map((u, idx) => {
+      const bd = u.breakdown || {};
+      const tgInfo = u.telegram_username ? `@${u.telegram_username}` : (u.telegram_id ? `TG:${u.telegram_id}` : u.user_id);
       return `
         <div class="list-row">
-          <div style="flex:1;min-width:210px;">
-            <div style="font-size:13px;font-weight:900;color:#ffffff;">#${i + 1} ${u.username} <span style="font-size:10.5px;color:#94a3b8;">(${u.user_id}${tgInfo})</span></div>
-            <div style="font-size:11px;color:#cbd5e1;margin-top:2px;">
-              ${stDot} • Tasks Done: <strong style="color:#38bdf8;">${u.tasks_done}</strong> • Bal: <strong style="color:#facc15;">${parseInt(u.pts_balance || 0, 10).toLocaleString()} PTS</strong>
-            </div>
+          <div style="flex:1;min-width:200px;">
+            <div style="font-size:13px;font-weight:800;color:#ffffff;">#${idx + 1} ${u.username} <span style="font-size:10.5px;color:#38bdf8;">(${tgInfo})</span></div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Total Earned: <strong style="color:#facc15;">${Number(u.total_earned_pts || 0).toLocaleString()} PTS</strong> • Bal: <strong style="color:#4ade80;">${Number(u.pts_balance || 0).toLocaleString()} PTS</strong> • Tasks: ${u.tasks_done || 0}</div>
             <div class="ub-chips">
-              <span class="ub-chip">Task: <b>${b.task || 0}</b></span>
-              <span class="ub-chip">Game: <b>${b.game || 0}</b></span>
-              <span class="ub-chip">Spin: <b>${b.spin || 0}</b></span>
-              <span class="ub-chip">Mining: <b>${b.mining || 0}</b></span>
-              <span class="ub-chip">Refer: <b>${b.refer || 0}</b></span>
+              <span class="ub-chip">Task <b>${bd.task || 0}</b></span>
+              <span class="ub-chip">Game <b>${bd.game || 0}</b></span>
+              <span class="ub-chip">Mining <b>${bd.mining || 0}</b></span>
+              <span class="ub-chip">Spin <b>${bd.spin || 0}</b></span>
+              <span class="ub-chip">Refer <b>${bd.refer || 0}</b></span>
             </div>
           </div>
           <div style="text-align:right;">
-            <div style="font-size:14px;font-weight:900;color:#4ade80;">${parseInt(u.total_earned_pts || 0, 10).toLocaleString()} PTS</div>
-            <button class="btn-sm-adj" onclick="openNewUserModal('${u.user_id}', '${u.username.replace(/'/g, "")}')">± PTS</button>
+            <span class="${u.is_online ? "pill-live-cyan" : "pill-off-mint"}" style="font-size:10px;padding:3px 8px;">${u.is_online ? "Online" : "Idle"}</span><br/>
+            <button class="btn-sm-adj" onclick="openNewUserModal('${u.user_id}', '${String(u.username || "").replace(/'/g, "")}')">± PTS</button>
           </div>
         </div>
       `;
     }).join("");
   }
 
-  const pW = d.pending_withdrawals || [];
-  document.getElementById("wd-count-pill").textContent = String(pW.length);
-  document.getElementById("wd-badge-2").textContent = `${pW.length} Pending`;
+  const pList = d.pending_withdrawals || [];
+  document.getElementById("wd-count-pill").textContent = String(pList.length);
+  document.getElementById("wd-badge-2").textContent = `${pList.length} Pending`;
   const wdBox = document.getElementById("wd-list-box");
-  if (!pW.length) {
+  if (!pList.length) {
     wdBox.innerHTML = `<div class="m-card-foot">কোনো পেন্ডিং উইথড্র রিকোয়েস্ট নেই।</div>`;
   } else {
-    wdBox.innerHTML = pW.map(w => `
+    wdBox.innerHTML = pList.map(w => `
       <div class="list-row">
         <div>
-          <div style="font-size:13px;font-weight:900;color:#ffffff;">#${w.id} • ${w.user_id} <span style="color:#facc15;">(${w.method})</span></div>
-          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Acc: <strong style="color:#e2e8f0;">${w.account_target}</strong> • Req: <strong>${w.requested_pts}</strong> • Net: <strong style="color:#4ade80;">${w.net_pts} PTS</strong></div>
+          <div style="font-size:13px;font-weight:800;color:#ffffff;">#${w.id} • ${w.method} • ${Number(w.requested_pts).toLocaleString()} PTS</div>
+          <div style="font-size:11px;color:#cbd5e1;margin-top:2px;">Target: <strong style="color:#38bdf8;">${w.account_target}</strong> • Net: <strong style="color:#4ade80;">${Number(w.net_pts).toLocaleString()} PTS</strong> (Fee: ${w.fee_pts})</div>
+          <div style="font-size:10.5px;color:#94a3b8;margin-top:2px;">User: ${w.user_id} ${w.telegram_id ? "• TG:" + w.telegram_id : ""} ${w.telegram_username ? "(@" + w.telegram_username + ")" : ""}</div>
         </div>
         <div style="display:flex;gap:6px;">
-          <button class="btn-sm-ok" onclick="reviewWd(${w.id}, 'approve')">Approve</button>
-          <button class="btn-sm-no" onclick="reviewWd(${w.id}, 'reject')">Reject</button>
+          <button class="btn-sm-ok" onclick="reviewWithdraw(${w.id}, 'approve')">Approve</button>
+          <button class="btn-sm-no" onclick="reviewWithdraw(${w.id}, 'reject')">Reject</button>
         </div>
       </div>
     `).join("");
   }
 
-  const sW = d.saved_wallets || [];
-  document.getElementById("wal-count-pill").textContent = `${sW.length} Saved`;
+  const swList = d.saved_wallets || [];
+  document.getElementById("wal-count-pill").textContent = `${swList.length} Saved`;
   const walBox = document.getElementById("wal-list-box");
-  if (!sW.length) {
-    walBox.innerHTML = `<div class="m-card-foot">কোনো ভেরিফায়েড ওয়ালেট নেই।</div>`;
+  if (!swList.length) {
+    walBox.innerHTML = `<div class="m-card-foot">কোনো ভেরিফায়েড ওয়ালেট পাওয়া যায়নি।</div>`;
   } else {
-    walBox.innerHTML = sW.map(w => `
+    walBox.innerHTML = swList.map(sw => `
       <div class="list-row">
         <div>
-          <div style="font-size:13px;font-weight:800;color:#ffffff;">${w.username} <span style="color:#38bdf8;">(${w.method})</span></div>
-          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Target: <strong style="color:#4ade80;">${w.account_target}</strong> • ID: ${w.user_id}</div>
+          <div style="font-size:12.5px;font-weight:800;color:#ffffff;">${sw.username} <span style="color:#34d399;">(${sw.method})</span></div>
+          <div style="font-size:11px;color:#cbd5e1;margin-top:2px;">Account: <strong>${sw.account_target}</strong> • Bal: <strong style="color:#facc15;">${Number(sw.pts_balance || 0).toLocaleString()} PTS</strong></div>
         </div>
-        <div style="font-size:12px;font-weight:800;color:#facc15;">${parseInt(w.pts_balance || 0, 10).toLocaleString()} PTS</div>
+        <span class="pill-off-mint" style="font-size:10px;">✓ Verified</span>
       </div>
     `).join("");
   }
 
-  document.getElementById("nk-res-bal").textContent = `${parseInt(d.reserve_balance_pts || 0, 10).toLocaleString()} PTS`;
-  document.getElementById("nk-tier3-pill").textContent = `Tier3 Units: ${parseInt(d.tier3_ad_units || 0, 10).toLocaleString()}`;
-  const nkRows = d.note_khata || [];
+  document.getElementById("nk-res-bal").textContent = `${Number(d.reserve_balance_pts || 0).toLocaleString()} PTS`;
+  document.getElementById("nk-tier3-pill").textContent = `Tier3 Units: ${Number(d.tier3_ad_units || 0).toLocaleString()}`;
+  const khataRows = d.note_khata || [];
   const nkBox = document.getElementById("nk-ledger-box");
-  if (!nkRows.length) {
-    nkBox.innerHTML = `<div class="m-card-foot">নোট খাতায় কোনো এন্ট্রি নেই।</div>`;
+  if (!khataRows.length) {
+    nkBox.innerHTML = `<div class="m-card-foot">কোনো লেজার এন্ট্রি নেই।</div>`;
   } else {
-    nkBox.innerHTML = nkRows.slice(0, 25).map(n => {
-      const isOut = n.entry_type === "withdraw_approved_outflow";
-      return `
-        <div class="list-row">
-          <div>
-            <div style="font-size:12px;font-weight:800;color:#ffffff;">${n.ref_id} • <span style="color:${isOut ? "#f87171" : "#4ade80"};">${n.entry_type}</span></div>
-            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${n.note_text || ""} • User: ${n.user_id}</div>
-          </div>
-          <div style="text-align:right;">
-            <div style="font-size:13px;font-weight:900;color:${isOut ? "#f87171" : "#4ade80"};">${isOut ? "-" : "+"}${n.net_pts} PTS</div>
-            <div style="font-size:10px;color:#64748b;">Res: ${n.reserve_balance_pts}</div>
-          </div>
+    nkBox.innerHTML = khataRows.slice(0, 20).map(k => `
+      <div class="list-row">
+        <div>
+          <div style="font-size:12px;font-weight:800;color:#ffffff;">${k.ref_id} • ${k.entry_type}</div>
+          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${k.note_text} • Res: <strong style="color:#facc15;">${Number(k.reserve_balance_pts || 0).toLocaleString()}</strong></div>
         </div>
-      `;
-    }).join("");
+        <div style="font-size:12.5px;font-weight:900;color:${k.entry_type === "withdraw_approved_outflow" ? "#f87171" : "#4ade80"};">${k.entry_type === "withdraw_approved_outflow" ? "-" : "+"}${Number(k.net_pts || 0).toLocaleString()}</div>
+      </div>
+    `).join("");
   }
 
-  LAST_LIVE_FEED = d.live_earnings || [];
-  renderLiveFeed();
+  renderLiveFeed(d.live_earnings || []);
+
+  if (document.activeElement !== document.getElementById("sc-task-pts")) {
+    document.getElementById("sc-maint").value = String(sc.maintenance_mode ?? 0);
+    document.getElementById("sc-allow-new").value = String(sc.allow_new_users ?? 1);
+    document.getElementById("sc-task-pts").value = String(sc.task_reward_pts ?? 1);
+    document.getElementById("sc-game-pts").value = String(sc.game_reward_pts ?? 2);
+    document.getElementById("sc-ref-pts").value = String(sc.referral_bonus_pts ?? 25);
+    document.getElementById("sc-ann").value = String(sc.announcement_text || "");
+  }
+
+  const ma = d.master_affiliate || {};
+  if (ma.link) document.getElementById("aff-link-inp").value = ma.link;
+  document.getElementById("aff-count-txt").textContent = `Master Ref Users: ${ma.users_count || 0}`;
 }
 
 async function loadPanel(showMsg = false) {
-  const k = getKey();
+  const k = getAdmKey();
   if (!k) {
-    if (showMsg) notifyAdm("Admin Key লিখুন (যেমন TAPMINT_ADMIN_99)");
+    if (showMsg) admNotify("Admin Key দিন");
     return;
   }
   try {
-    const res = await fetch("/api/admin/overview", {
+    const res = await fetch(API + "/api/admin/overview", {
       headers: { "X-Admin-Key": k }
     });
     const d = await res.json();
-    if (!d.ok) {
-      UNLOCKED = false;
-      if (showMsg) notifyAdm(d.error || "Invalid Admin Key");
+    if (!res.ok || !d.ok) {
+      if (showMsg) admNotify(d.error || "Invalid Admin Key");
       return;
     }
-    UNLOCKED = true;
-    localStorage.setItem("tapmint_adm_key", k);
-    renderOverviewData(d);
-    if (showMsg) notifyAdm("3D Admin Panel Unlocked & Synced ✓");
-  } catch (e) {
-    if (showMsg) notifyAdm("Network error loading admin data");
+    localStorage.setItem(KEY_STORAGE, k);
+    ADM_DATA = d;
+    renderAdmin(d);
+    if (showMsg) admNotify("Admin Panel Unlocked");
+  } catch (err) {
+    if (showMsg) admNotify("Connection error");
   }
 }
 
-async function addKhata() {
-  const k = getKey();
-  if (!k) return notifyAdm("আগে Admin Key দিন");
-  const entry_type = document.getElementById("nk-type").value;
-  const gross_pts = parseInt(document.getElementById("nk-gross").value || "0", 10);
-  const fee_pts = parseInt(document.getElementById("nk-fee").value || "0", 10);
-  const net_pts = parseInt(document.getElementById("nk-net").value || String(gross_pts), 10);
-  const note_text = document.getElementById("nk-note").value.trim();
-
-  const r = await fetch("/api/admin/note-khata/add", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Key": k },
-    body: JSON.stringify({ entry_type, gross_pts, fee_pts, net_pts, note_text })
-  }).then(x => x.json()).catch(() => ({ ok: false }));
-
-  if (r.ok) {
-    document.getElementById("nk-gross").value = "";
-    document.getElementById("nk-fee").value = "";
-    document.getElementById("nk-net").value = "";
-    document.getElementById("nk-note").value = "";
-    notifyAdm(`নোট খাতা আপডেট হয়েছে • Reserve: ${r.reserve_balance_pts} PTS`);
-    await loadPanel(false);
-  } else {
-    notifyAdm(r.error || "Failed");
-  }
-}
-
-async function reviewWd(wid, decision) {
-  const k = getKey();
-  if (!k) return notifyAdm("আগে Admin Key দিন");
-  const r = await fetch("/api/admin/withdraw/review", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Key": k },
-    body: JSON.stringify({ withdraw_id: wid, decision })
-  }).then(x => x.json()).catch(() => ({ ok: false }));
-
-  if (r.ok) {
-    notifyAdm(`Withdraw #${wid} ${decision} সম্পন্ন হয়েছে`);
-    await loadPanel(false);
-  } else {
-    notifyAdm(r.error || "Review failed");
-  }
-}
-
-async function saveSiteControl() {
-  const k = getKey();
-  if (!k) return notifyAdm("আগে Admin Key দিন");
-  const payload = {
-    maintenance_mode: parseInt(document.getElementById("sc-maint").value || "0", 10),
-    allow_new_users: parseInt(document.getElementById("sc-newu").value || "1", 10),
-    task_reward_pts: parseInt(document.getElementById("sc-tpts").value || "1", 10),
-    game_reward_pts: parseInt(document.getElementById("sc-gpts").value || "2", 10),
-    referral_bonus_pts: parseInt(document.getElementById("sc-rpts").value || "25", 10),
-    announcement_text: document.getElementById("sc-ann").value.trim(),
-  };
-  const r = await fetch("/api/admin/site-control", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Key": k },
-    body: JSON.stringify(payload)
-  }).then(x => x.json()).catch(() => ({ ok: false }));
-
-  if (r.ok) {
-    notifyAdm("Site & Reward settings saved ✓");
-    await loadPanel(false);
-  } else {
-    notifyAdm(r.error || "Save failed");
-  }
-}
-
-function copyMasterLink() {
-  const el = document.getElementById("master-link-inp");
-  if (!el || !el.value) return notifyAdm("আগে প্যানেল আনলক করুন");
-  el.select();
-  navigator.clipboard?.writeText(el.value);
-  notifyAdm("Master Referral Link copied!");
-}
-
-const savedK = localStorage.getItem("tapmint_adm_key") || "TAPMINT_ADMIN_99";
-document.getElementById("adm-key").value = savedK;
-loadPanel(false);
-
-setInterval(() => {
-  if (UNLOCKED) loadPanel(false);
-}, 5000);
+(function initAdm() {
+  const saved = localStorage.getItem(KEY_STORAGE) || "";
+  if (saved) document.getElementById("adm-key").value = saved;
+  loadPanel(false);
+  setInterval(() => {
+    if (getAdmKey()) loadPanel(false);
+  }, 5000);
+})();
 </script>
 </body>
 </html>"""
 
 
 @app.route("/")
-def index_page():
-    return MINI_APP_HTML
+@app.route("/app")
+def serve_mini_app():
+    init_db()
+    resp = make_response(MINI_APP_HTML)
+    resp.headers["Content-Type"] = "text/html; charset=utf-8"
+    return resp
 
 
 @app.route("/admin")
-def admin_page():
-    return ADMIN_3D_HTML
+def serve_admin():
+    init_db()
+    resp = make_response(ADMIN_3D_HTML)
+    resp.headers["Content-Type"] = "text/html; charset=utf-8"
+    return resp
 
 
 init_db()
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port)
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(host="0.0.0.0", port=port, debug=False)
