@@ -1332,6 +1332,16 @@ def api_admin_overview():
             """
         ).fetchall()
 
+        user_cat_rows = conn.execute(
+            "SELECT user_id, source_type, SUM(pts_delta) AS s FROM earning_logs GROUP BY user_id, source_type"
+        ).fetchall()
+        user_breakdown_map = {}
+        for ucr in user_cat_rows:
+            uid_k = ucr["user_id"]
+            cat_k = categorize_source(ucr["source_type"])
+            d = user_breakdown_map.setdefault(uid_k, {"task": 0, "game": 0, "mining": 0, "spin": 0, "refer": 0, "other": 0})
+            d[cat_k] = d.get(cat_k, 0) + int(ucr["s"] or 0)
+
         total_users = len(all_users)
         active_cutoff = now_utc() - timedelta(minutes=15)
         today_prefix = now_utc().strftime("%Y-%m-%d")
@@ -1353,6 +1363,7 @@ def api_admin_overview():
             total_earned_pts_all += int(u["total_earned_pts"] or 0)
             total_circulating_pts += int(u["pts_balance"] or 0)
 
+            ub = user_breakdown_map.get(u["user_id"], {"task": 0, "game": 0, "mining": 0, "spin": 0, "refer": 0, "other": 0})
             hardworking_users.append({
                 "user_id": u["user_id"],
                 "telegram_id": u["telegram_id"] or "",
@@ -1364,6 +1375,7 @@ def api_admin_overview():
                 "tasks_done": int(u["tasks_done"] or 0),
                 "is_online": is_online,
                 "updated_at": u["updated_at"],
+                "breakdown": ub,
             })
 
             if int(u["wallet_connected"] or 0) == 1 and (u["wallet_target"] or "").strip():
@@ -3560,7 +3572,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
   }
   .shell { max-width: 480px; margin: 0 auto; padding: 12px 14px 24px; }
 
-  /* Top Header Exactly Like Screenshot 2 */
   .top-head {
     display: flex;
     align-items: flex-start;
@@ -3612,7 +3623,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
     margin-top: 4px;
   }
 
-  /* Status Pills Row */
   .pill-row {
     display: flex;
     align-items: center;
@@ -3672,7 +3682,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
   }
   .btn-new-user:active { transform: translateY(2px); }
 
-  /* Compact Admin Key Bar */
   .key-strip {
     display: flex;
     gap: 8px;
@@ -3704,7 +3713,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
     white-space: nowrap;
   }
 
-  /* Two Top Segment Tabs Exactly Like Screenshot 2 */
   .seg-2 {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -3754,7 +3762,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
   .view-sec { display: none; }
   .view-sec.active { display: block; }
 
-  /* Large 3D Metric Cards Matching Screenshot 2 */
   .m-card-3d {
     background: linear-gradient(175deg, rgba(25, 36, 52, 0.96) 0%, rgba(13, 20, 31, 0.99) 100%);
     border: 1px solid rgba(148, 163, 184, 0.2);
@@ -3860,7 +3867,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
     color: #94a3b8;
   }
 
-  /* Source Breakdown Mini Grid inside Overview */
   .src-grid-5 {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
@@ -3878,7 +3884,45 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
   .src-v { font-size: 13px; color: #4ade80; font-weight: 900; margin-top: 2px; }
   .src-t { font-size: 9.5px; color: #facc15; font-weight: 700; margin-top: 1px; }
 
-  /* Forms & List Items */
+  .ub-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 6px;
+  }
+  .ub-chip {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 7px;
+    background: rgba(30, 41, 59, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    color: #cbd5e1;
+  }
+  .ub-chip b { color: #4ade80; }
+
+  .filter-bar {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .f-chip {
+    background: rgba(15, 23, 42, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    color: #cbd5e1;
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .f-chip.active {
+    background: linear-gradient(180deg, #4ade80, #16a34a);
+    color: #052e16;
+    border-color: #bbf7d0;
+  }
+
   .inp-3d, .sel-3d {
     width: 100%;
     background: rgba(8, 13, 22, 0.95);
@@ -3925,6 +3969,17 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
     font-weight: 900;
     cursor: pointer;
   }
+  .btn-sm-adj {
+    background: rgba(56, 189, 248, 0.16);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #7dd3fc;
+    border-radius: 9px;
+    padding: 4px 8px;
+    font-size: 10.5px;
+    font-weight: 800;
+    cursor: pointer;
+    margin-top: 4px;
+  }
   .list-row {
     background: rgba(9, 15, 24, 0.92);
     border: 1px solid rgba(148, 163, 184, 0.16);
@@ -3939,7 +3994,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
     flex-wrap: wrap;
   }
 
-  /* Modal for + New User */
   .modal-bg {
     position: fixed;
     inset: 0;
@@ -3963,7 +4017,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
     box-shadow: 0 22px 44px rgba(0, 0, 0, 0.85);
   }
 
-  /* Bottom 5-Button Navigation Exactly Like Screenshot 2 */
   .adm-bnav {
     position: fixed;
     bottom: 0;
@@ -4034,7 +4087,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
 <body>
 <div class="toast" id="adm-toast"></div>
 
-<!-- + New User / PTS Adjust Modal -->
 <div class="modal-bg" id="new-user-modal" onclick="if(event.target===this)closeNewUserModal()">
   <div class="modal-card">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
@@ -4052,7 +4104,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
 </div>
 
 <div class="shell">
-  <!-- TOP HEADER LIKE SCREENSHOT 2 -->
   <div class="top-head">
     <button class="close-circle" onclick="window.location.href='/'" title="Back to App">✕</button>
     <div>
@@ -4060,37 +4111,31 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
         <span class="main-title">TapMint Admin Panel</span>
         <span class="badge-3d-live" id="badge-3d-live">3D LIVE</span>
       </div>
-      <div class="sub-desc">মোট ও অ্যাক্টিভ ইউজার, দৈনিক ও সাইট PTS আয়, ওয়ালেট, নোট খাতা ও সম্পূর্ণ 3D কন্ট্রোল</div>
+      <div class="sub-desc">মোট ও অ্যাক্টিভ ইউজার, দৈনিক ও সাইট PTS আয়, ইউজার ভিত্তিক সোর্স আয়, নোট খাতা ও সম্পূর্ণ 3D কন্ট্রোল</div>
     </div>
   </div>
 
-  <!-- STATUS PILLS ROW 1 -->
   <div class="pill-row">
     <div class="status-pill"><span class="dot-live" id="dot-site"></span> <span id="txt-site-status">Site: Live</span></div>
     <div class="status-pill"><span class="dot-live" id="dot-pay"></span> <span id="txt-pay-status">Payouts: Active</span></div>
   </div>
 
-  <!-- STATUS PILLS ROW 2 -->
   <div class="pill-row">
     <div class="min-wd-pill">Min Withdraw: 1,500 PTS</div>
     <button class="btn-new-user" onclick="openNewUserModal()">+ New User</button>
   </div>
 
-  <!-- ADMIN KEY UNLOCK STRIP -->
   <div class="key-strip">
     <input class="key-inp" type="password" id="adm-key" placeholder="Admin Key (e.g. TAPMINT_ADMIN_99)" />
     <button class="key-btn" onclick="loadPanel(true)">🔓 Unlock</button>
   </div>
 
-  <!-- TWO SEGMENT TABS LIKE SCREENSHOT 2 -->
   <div class="seg-2">
     <button class="seg-btn active" id="seg-overview" onclick="goAdmTab('overview')">📊 ওভারভিউ ও ইউজার আয়</button>
     <button class="seg-btn" id="seg-wallet" onclick="goAdmTab('wallet')">🔐 ওয়ালেট ও উইথড্র <span class="count-pill" id="wd-count-pill">0</span></button>
   </div>
 
-  <!-- VIEW 1: OVERVIEW (EXACTLY MATCHING SCREENSHOT 2 CARDS) -->
   <section class="view-sec active" id="sec-overview">
-    <!-- Card 1: Total Users -->
     <div class="m-card-3d">
       <div class="m-card-top">
         <div class="m-card-title">মোট ইউজার (Total Users)</div>
@@ -4103,7 +4148,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
       <div class="m-card-foot">রেজিস্টার্ড মোট অ্যাকাউন্ট ও অফলাইন ইউজার</div>
     </div>
 
-    <!-- Card 2: Active Working Users -->
     <div class="m-card-3d">
       <div class="m-card-top">
         <div class="m-card-title">অ্যাক্টিভ ইউজার (Active Working)</div>
@@ -4116,7 +4160,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
       <div class="m-card-foot">টাস্ক, মাইনিং বা গেমে এই মুহূর্তে সক্রিয়</div>
     </div>
 
-    <!-- Card 3: Today New Users -->
     <div class="m-card-3d">
       <div class="m-card-top">
         <div class="m-card-title">আজকে নতুন ইউজার (Today New Users)</div>
@@ -4129,7 +4172,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
       <div class="m-card-foot">আজ সাইটে নতুন রেজিস্ট্রেশন করা ইউজার</div>
     </div>
 
-    <!-- Card 4: Site Total PTS -->
     <div class="m-card-3d">
       <div class="m-card-top">
         <div class="m-card-title">সাইটের মোট PTS আয় (Site Total PTS)</div>
@@ -4139,7 +4181,7 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
         <div class="m-big-num gold" id="ov-site-pts">0</div>
         <div class="pill-gold-tag" id="ov-circ-pill">Circulating: 0</div>
       </div>
-      <div class="m-card-foot">সকল সোর্স থেকে ইউজারদের সর্বমোট PTS আয়</div>
+      <div class="m-card-foot">সকল সোর্স থেকে ইউজারদের সর্বমোট PTS আয় (মোট / আজকের)</div>
       <div class="src-grid-5">
         <div class="src-box"><div class="src-n">Tasks</div><div class="src-v" id="s-task">0</div><div class="src-t" id="t-task">+0</div></div>
         <div class="src-box"><div class="src-n">Games</div><div class="src-v" id="s-game">0</div><div class="src-t" id="t-game">+0</div></div>
@@ -4149,7 +4191,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
       </div>
     </div>
 
-    <!-- Card 5: Today Daily PTS -->
     <div class="m-card-3d">
       <div class="m-card-top">
         <div class="m-card-title">আজকের (দৈনিক) PTS আয় (Today PTS)</div>
@@ -4162,19 +4203,17 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
       <div class="m-card-foot">আজ সারাদিনে সব ইউজারের মোট অর্জিত PTS</div>
     </div>
 
-    <!-- Card 6: Hardworking Top Users -->
     <div class="m-card-3d">
       <div class="m-card-top" style="margin-bottom:10px;">
-        <div class="m-card-title" style="color:#ffffff;">🏅 পরিশ্রমী টপ ইউজার (Hardworking Users)</div>
-        <div class="pill-live-cyan">Top Earners</div>
+        <div class="m-card-title" style="color:#ffffff;">🏅 পরিশ্রমী টপ ইউজার ও সোর্স আয়</div>
+        <div class="pill-live-cyan">Per User Breakdown</div>
       </div>
       <div id="top-users-box">
-        <div class="m-card-foot">অ্যাডমিন কী দিয়ে আনলক করলে টপ ইউজার তালিকা দেখা যাবে।</div>
+        <div class="m-card-foot">অ্যাডমিন কী দিয়ে আনলক করলে টপ ইউজারদের টাস্ক, গেম, স্পিন, মাইনিং ও রেফার আয় দেখা যাবে।</div>
       </div>
     </div>
   </section>
 
-  <!-- VIEW 2: WALLET & WITHDRAWALS -->
   <section class="view-sec" id="sec-wallet">
     <div class="m-card-3d">
       <div class="m-card-top" style="margin-bottom:10px;">
@@ -4197,7 +4236,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- VIEW 3: NOTE KHATA -->
   <section class="view-sec" id="sec-khata">
     <div class="m-card-3d">
       <div class="m-card-top">
@@ -4233,12 +4271,19 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- VIEW 4: LIVE FEED -->
   <section class="view-sec" id="sec-live">
     <div class="m-card-3d">
-      <div class="m-card-top" style="margin-bottom:10px;">
-        <div class="m-card-title" style="color:#ffffff;">⚡ লাইভ ইউজার আর্নিং ফিড</div>
-        <div class="pill-off-mint">Real-Time</div>
+      <div class="m-card-top" style="margin-bottom:8px;">
+        <div class="m-card-title" style="color:#ffffff;">⚡ লাইভ ইউজার আর্নিং ফিড (কে কত আয় করছে)</div>
+        <div class="pill-off-mint">Live 5s</div>
+      </div>
+      <div class="filter-bar" id="live-filter-bar">
+        <button class="f-chip active" onclick="setLiveFilter('all', this)">All</button>
+        <button class="f-chip" onclick="setLiveFilter('task', this)">📋 Tasks</button>
+        <button class="f-chip" onclick="setLiveFilter('game', this)">🎮 Games</button>
+        <button class="f-chip" onclick="setLiveFilter('spin', this)">🎡 Spin</button>
+        <button class="f-chip" onclick="setLiveFilter('mining', this)">⛏ Mining</button>
+        <button class="f-chip" onclick="setLiveFilter('refer', this)">👥 Refer</button>
       </div>
       <div id="live-feed-box">
         <div class="m-card-foot">অ্যাডমিন কী দিয়ে আনলক করলে লাইভ আয় দেখা যাবে।</div>
@@ -4246,7 +4291,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- VIEW 5: FULL SITE CONTROL -->
   <section class="view-sec" id="sec-control">
     <div class="m-card-3d">
       <div class="m-card-title" style="color:#ffffff;margin-bottom:10px;">🔗 Master / Affiliate রেফারেল লিংক</div>
@@ -4291,7 +4335,6 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
   </section>
 </div>
 
-<!-- FIXED 5-BUTTON BOTTOM NAV EXACTLY LIKE SCREENSHOT 2 -->
 <nav class="adm-bnav">
   <div class="adm-bnav-in">
     <button class="ab-item active" id="ab-overview" onclick="goAdmTab('overview')"><span>📊</span>ওভারভিউ</button>
@@ -4304,6 +4347,8 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
 
 <script>
 let UNLOCKED = false;
+let LIVE_FILTER = "all";
+let LAST_LIVE_FEED = [];
 
 function notifyAdm(msg) {
   const el = document.getElementById("adm-toast");
@@ -4330,7 +4375,10 @@ function goAdmTab(tab) {
   document.getElementById("seg-wallet").classList.toggle("active", tab === "wallet");
 }
 
-function openNewUserModal() {
+function openNewUserModal(prefillUid = "", prefillName = "") {
+  document.getElementById("nu-uid").value = prefillUid || "";
+  document.getElementById("nu-name").value = prefillName || "";
+  document.getElementById("nu-pts").value = "100";
   document.getElementById("new-user-modal").classList.add("open");
 }
 
@@ -4349,274 +4397,289 @@ async function submitNewUser() {
   const r = await fetch("/api/admin/user-balance", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Admin-Key": k },
-    body: JSON.stringify({ user_id: uid, username: uname, delta_pts: delta }),
-  }).then(x => x.json());
+    body: JSON.stringify({ user_id: uid, username: uname, delta_pts: delta })
+  }).then(x => x.json()).catch(() => ({ ok: false }));
 
   if (r.ok) {
     closeNewUserModal();
-    notifyAdm(`User ${r.user_id} updated (${r.new_balance} PTS)`);
-    loadPanel(false);
+    notifyAdm(`User ${uid} আপডেট হয়েছে (Balance: ${r.new_balance} PTS)`);
+    await loadPanel(false);
   } else {
     notifyAdm(r.error || "Failed");
   }
 }
 
-async function loadPanel(alertFail = false) {
-  const k = getKey();
-  if (!k) {
-    if (alertFail) notifyAdm("আগে Admin Key দিন");
+function setLiveFilter(cat, btnEl) {
+  LIVE_FILTER = cat;
+  document.querySelectorAll("#live-filter-bar .f-chip").forEach(c => c.classList.remove("active"));
+  if (btnEl) btnEl.classList.add("active");
+  renderLiveFeed(LAST_LIVE_FEED);
+}
+
+function renderLiveFeed(items) {
+  const feedBox = document.getElementById("live-feed-box");
+  const filtered = (items || []).filter(item => LIVE_FILTER === "all" || item.category === LIVE_FILTER);
+  if (!filtered.length) {
+    feedBox.innerHTML = `<div class="m-card-foot">এই ক্যাটাগরিতে কোনো লাইভ আর্নিং লগ পাওয়া যায়নি।</div>`;
     return;
   }
-  const r = await fetch("/api/admin/overview?admin_key=" + encodeURIComponent(k)).then(x => x.json());
-  if (!r.ok) {
-    if (alertFail) notifyAdm(r.error || "Invalid Admin Key");
-    return;
-  }
-  UNLOCKED = true;
-  document.getElementById("badge-3d-live").textContent = "3D LIVE • SYNC";
+  feedBox.innerHTML = filtered.map(item => {
+    const deltaVal = parseInt(item.pts_delta || 0, 10);
+    const sign = deltaVal >= 0 ? "+" : "";
+    const clr = deltaVal >= 0 ? "#4ade80" : "#f87171";
+    const tStr = (item.created_at || "").replace("T", " ").slice(0, 19);
+    return `
+      <div class="list-row">
+        <div>
+          <div style="font-size:12.5px;font-weight:800;color:#ffffff;">${item.username} <span style="color:#94a3b8;font-weight:600;">(${item.user_id})</span></div>
+          <div style="font-size:11px;color:#38bdf8;font-weight:700;margin-top:2px;">[${item.category.toUpperCase()}] ${item.source_type}</div>
+          <div style="font-size:10.5px;color:#64748b;margin-top:1px;">${tStr}</div>
+        </div>
+        <div style="font-size:14px;font-weight:900;color:${clr};">${sign}${deltaVal.toLocaleString()} PTS</div>
+      </div>
+    `;
+  }).join("");
+}
 
-  const totalU = Number(r.total_users || 0);
-  const actU = Number(r.active_users || 0);
-  const offU = Number(r.offline_users || 0);
-  const tdyU = Number(r.today_new_users || 0);
-  const sitePts = Number(r.total_earned_pts_all || 0);
-  const todayPts = Number(r.today_earned_pts_all || 0);
-  const circPts = Number(r.total_circulating_pts || 0);
+function renderPanel(d) {
+  const st = d.site_settings || {};
+  const isMaint = parseInt(st.maintenance_mode || 0, 10) === 1;
+  document.getElementById("dot-site").classList.toggle("paused", isMaint);
+  document.getElementById("txt-site-status").textContent = isMaint ? "Site: Maintenance" : "Site: Live";
 
-  document.getElementById("ov-total-users").textContent = totalU.toLocaleString();
-  document.getElementById("ov-offline-pill").textContent = "Offline: " + offU.toLocaleString();
-  document.getElementById("ov-active-users").textContent = actU.toLocaleString();
-  document.getElementById("ov-today-users").textContent = tdyU.toLocaleString();
-  document.getElementById("ov-today-pill").textContent = `+${tdyU.toLocaleString()} আজকে জয়েন`;
+  document.getElementById("ov-total-users").textContent = (d.total_users || 0).toLocaleString();
+  document.getElementById("ov-offline-pill").textContent = `Offline: ${(d.offline_users || 0).toLocaleString()}`;
+  document.getElementById("ov-active-users").textContent = (d.active_users || 0).toLocaleString();
+
+  const todayNew = d.today_new_users || 0;
+  document.getElementById("ov-today-users").textContent = todayNew.toLocaleString();
+  document.getElementById("ov-today-pill").textContent = `+${todayNew.toLocaleString()} আজকে জয়েন`;
+
+  const sitePts = d.total_earned_pts_all || 0;
+  const circPts = d.total_circulating_pts || 0;
   document.getElementById("ov-site-pts").textContent = sitePts.toLocaleString();
-  document.getElementById("ov-circ-pill").textContent = "Circulating: " + circPts.toLocaleString();
+  document.getElementById("ov-circ-pill").textContent = `Circulating: ${circPts.toLocaleString()}`;
+
+  const todayPts = d.today_earned_pts_all || 0;
   document.getElementById("ov-today-pts").textContent = todayPts.toLocaleString();
 
-  const st = r.source_totals || {};
-  const tdy = r.today_source_totals || {};
-  ["task", "game", "mining", "spin", "refer"].forEach(cat => {
-    document.getElementById("s-" + cat).textContent = Number(st[cat] || 0).toLocaleString();
-    document.getElementById("t-" + cat).textContent = "+" + Number(tdy[cat] || 0).toLocaleString();
+  const src = d.source_totals || {};
+  const tsrc = d.today_source_totals || {};
+  ["task", "game", "mining", "spin", "refer"].forEach(k => {
+    const sEl = document.getElementById("s-" + k);
+    const tEl = document.getElementById("t-" + k);
+    if (sEl) sEl.textContent = (src[k] || 0).toLocaleString();
+    if (tEl) tEl.textContent = `+${(tsrc[k] || 0).toLocaleString()}`;
   });
 
-  // Top Users
   const topBox = document.getElementById("top-users-box");
-  if (r.hardworking_users && r.hardworking_users.length) {
-    topBox.innerHTML = r.hardworking_users.map((u, idx) => `
-      <div class="list-row">
-        <div>
-          <strong style="font-size:13px;color:#ffffff;">#${idx + 1} ${u.username}</strong>
-          <span style="font-size:10px;padding:2px 7px;border-radius:999px;margin-left:5px;font-weight:800;${u.is_online ? "background:rgba(16,185,129,0.2);color:#4ade80;" : "background:rgba(100,116,139,0.2);color:#94a3b8;"}">
-            ${u.is_online ? "Online" : "Offline"}
-          </span>
-          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">ID: ${u.user_id} • Tasks: ${u.tasks_done}</div>
-        </div>
-        <div style="text-align:right;">
-          <div style="font-size:13px;font-weight:900;color:#4ade80;">${Number(u.total_earned_pts || 0).toLocaleString()} PTS</div>
-          <div style="font-size:11px;color:#facc15;">Bal: ${Number(u.pts_balance || 0).toLocaleString()}</div>
-        </div>
-      </div>
-    `).join("");
-  } else {
+  const hUsers = d.hardworking_users || [];
+  if (!hUsers.length) {
     topBox.innerHTML = `<div class="m-card-foot">এখনো কোনো ইউজার নেই।</div>`;
+  } else {
+    topBox.innerHTML = hUsers.map((u, idx) => {
+      const bd = u.breakdown || {};
+      const tgInfo = u.telegram_id ? ` • TG:${u.telegram_id}` : "";
+      return `
+        <div class="list-row">
+          <div style="flex:1;min-width:190px;">
+            <div style="font-size:12.5px;font-weight:800;color:#ffffff;">#${idx + 1} ${u.username} <span style="color:#64748b;font-size:11px;">(${u.user_id}${tgInfo})</span></div>
+            <div style="font-size:11px;color:${u.is_online ? "#34d399" : "#94a3b8"};margin-top:2px;">
+              ${u.is_online ? "● Online Now" : "○ Offline"} • Tasks Done: ${u.tasks_done} • Bal: ${Number(u.pts_balance || 0).toLocaleString()} PTS
+            </div>
+            <div class="ub-chips">
+              <span class="ub-chip">Task: <b>${Number(bd.task || 0).toLocaleString()}</b></span>
+              <span class="ub-chip">Game: <b>${Number(bd.game || 0).toLocaleString()}</b></span>
+              <span class="ub-chip">Spin: <b>${Number(bd.spin || 0).toLocaleString()}</b></span>
+              <span class="ub-chip">Mining: <b>${Number(bd.mining || 0).toLocaleString()}</b></span>
+              <span class="ub-chip">Refer: <b>${Number(bd.refer || 0).toLocaleString()}</b></span>
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:13px;font-weight:900;color:#facc15;">${Number(u.total_earned_pts || 0).toLocaleString()} PTS</div>
+            <button class="btn-sm-adj" onclick="openNewUserModal('${u.user_id.replace(/'/g, "")}', '${(u.username || "").replace(/'/g, "")}')">± PTS</button>
+          </div>
+        </div>
+      `;
+    }).join("");
   }
 
-  // Withdrawals
-  const pList = r.pending_withdrawals || [];
-  document.getElementById("wd-count-pill").textContent = pList.length;
-  document.getElementById("wd-badge-2").textContent = `${pList.length} Pending`;
+  LAST_LIVE_FEED = d.live_earnings || [];
+  renderLiveFeed(LAST_LIVE_FEED);
 
+  const pw = d.pending_withdrawals || [];
+  document.getElementById("wd-count-pill").textContent = pw.length;
+  document.getElementById("wd-badge-2").textContent = `${pw.length} Pending`;
   const wdBox = document.getElementById("wd-list-box");
-  if (pList.length) {
-    wdBox.innerHTML = pList.map(w => `
+  if (!pw.length) {
+    wdBox.innerHTML = `<div class="m-card-foot">কোনো পেন্ডিং উইথড্র রিকোয়েস্ট নেই।</div>`;
+  } else {
+    wdBox.innerHTML = pw.map(w => `
       <div class="list-row">
         <div>
-          <strong style="font-size:13px;color:#ffffff;">#${w.id} • ${w.method} (${w.account_target})</strong>
-          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">User: ${w.user_id} ${w.telegram_username ? "(@" + w.telegram_username + ")" : ""}</div>
-          <div style="font-size:11.5px;color:#4ade80;font-weight:800;margin-top:2px;">Req: ${w.requested_pts} | Fee: ${w.fee_pts} | Net: ${w.net_pts} PTS</div>
+          <div style="font-size:13px;font-weight:800;color:#ffffff;">#${w.id} • ${w.user_id} (${w.method})</div>
+          <div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">Target: <b>${w.account_target}</b> • Req: <b>${Number(w.requested_pts).toLocaleString()} PTS</b> • Net: <b>${Number(w.net_pts).toLocaleString()} PTS</b></div>
         </div>
         <div style="display:flex;gap:6px;">
-          <button class="btn-sm-ok" onclick="reviewWd(${w.id}, 'approve')">✓ Approve</button>
-          <button class="btn-sm-no" onclick="reviewWd(${w.id}, 'reject')">✕ Reject</button>
+          <button class="btn-sm-ok" onclick="reviewWd(${w.id}, 'approve')">Approve</button>
+          <button class="btn-sm-no" onclick="reviewWd(${w.id}, 'reject')">Reject</button>
         </div>
       </div>
     `).join("");
-  } else {
-    wdBox.innerHTML = `<div class="m-card-foot">কোনো পেন্ডিং উইথড্র রিকোয়েস্ট নেই।</div>`;
   }
 
-  // Verified Wallets
-  const wList = r.saved_wallets || [];
-  document.getElementById("wal-count-pill").textContent = `${wList.length} Saved`;
+  const sw = d.saved_wallets || [];
+  document.getElementById("wal-count-pill").textContent = `${sw.length} Saved`;
   const walBox = document.getElementById("wal-list-box");
-  if (wList.length) {
-    walBox.innerHTML = wList.map(wl => `
-      <div class="list-row">
-        <div>
-          <strong style="font-size:13px;color:#38bdf8;">${wl.method}: ${wl.account_target}</strong>
-          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${wl.username} (${wl.user_id})</div>
-        </div>
-        <div style="font-size:12px;font-weight:800;color:#4ade80;">${Number(wl.pts_balance || 0).toLocaleString()} PTS</div>
-      </div>
-    `).join("");
-  } else {
+  if (!sw.length) {
     walBox.innerHTML = `<div class="m-card-foot">কোনো ভেরিফায়েড ওয়ালেট পাওয়া যায়নি।</div>`;
-  }
-
-  // Note Khata
-  document.getElementById("nk-res-bal").textContent = Number(r.reserve_balance_pts || 0).toLocaleString() + " PTS";
-  document.getElementById("nk-tier3-pill").textContent = "Tier3 Units: " + Number(r.tier3_ad_units || 0).toLocaleString();
-  const nkBox = document.getElementById("nk-ledger-box");
-  if (r.note_khata && r.note_khata.length) {
-    nkBox.innerHTML = r.note_khata.map(n => `
+  } else {
+    walBox.innerHTML = sw.map(w => `
       <div class="list-row">
         <div>
-          <strong style="font-size:12.5px;color:#facc15;">[${n.ref_id}] ${n.note_text}</strong>
-          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${n.entry_type} • ${n.method} • Net: ${n.net_pts} PTS</div>
+          <div style="font-size:12.5px;font-weight:800;color:#ffffff;">${w.username} <span style="color:#94a3b8;">(${w.user_id})</span></div>
+          <div style="font-size:11.5px;color:#34d399;margin-top:2px;">${w.method}: <b>${w.account_target}</b></div>
         </div>
-        <div style="font-size:12px;font-weight:800;color:#38bdf8;">Res: ${n.reserve_balance_pts}</div>
+        <div style="font-size:12px;font-weight:800;color:#facc15;">${Number(w.pts_balance || 0).toLocaleString()} PTS</div>
       </div>
     `).join("");
-  } else {
-    nkBox.innerHTML = `<div class="m-card-foot">কোনো নোট খাতা এন্ট্রি নেই।</div>`;
   }
 
-  // Live Feed
-  const lfBox = document.getElementById("live-feed-box");
-  if (r.live_earnings && r.live_earnings.length) {
-    lfBox.innerHTML = r.live_earnings.map(item => `
+  document.getElementById("nk-res-bal").textContent = `${Number(d.reserve_balance_pts || 0).toLocaleString()} PTS`;
+  document.getElementById("nk-tier3-pill").textContent = `Tier3 Units: ${Number(d.tier3_ad_units || 0).toLocaleString()}`;
+  const led = d.note_khata || [];
+  const ledBox = document.getElementById("nk-ledger-box");
+  if (!led.length) {
+    ledBox.innerHTML = `<div class="m-card-foot">কোনো এন্ট্রি নেই।</div>`;
+  } else {
+    ledBox.innerHTML = led.slice(0, 20).map(item => `
       <div class="list-row">
         <div>
-          <strong style="font-size:12.5px;color:#ffffff;">${item.username} <span style="color:#64748b;font-weight:600;">(${item.user_id})</span></strong>
-          <div style="font-size:11px;color:#38bdf8;margin-top:2px;">Source: ${item.source_type}</div>
+          <div style="font-size:12px;font-weight:800;color:#ffffff;">${item.entry_type} • ${item.ref_id}</div>
+          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${item.note_text || ""}</div>
         </div>
-        <div style="font-size:13px;font-weight:900;color:${item.pts_delta >= 0 ? "#4ade80" : "#f87171"};">
-          ${item.pts_delta >= 0 ? "+" : ""}${item.pts_delta} PTS
+        <div style="text-align:right;">
+          <div style="font-size:12.5px;font-weight:900;color:${item.entry_type === "withdraw_approved_outflow" ? "#f87171" : "#4ade80"};">${item.entry_type === "withdraw_approved_outflow" ? "-" : "+"}${Number(item.net_pts || 0).toLocaleString()} PTS</div>
+          <div style="font-size:10.5px;color:#facc15;">Res: ${Number(item.reserve_balance_pts || 0).toLocaleString()}</div>
         </div>
       </div>
     `).join("");
-  } else {
-    lfBox.innerHTML = `<div class="m-card-foot">এখনো কোনো লাইভ আর্নিং লগ নেই।</div>`;
   }
 
-  // Control & Status Pills
-  if (r.master_affiliate) {
-    document.getElementById("master-link-inp").value = r.master_affiliate.link;
-    document.getElementById("master-link-meta").textContent =
-      `Code: ${r.master_affiliate.code} • Joined via Master Link: ${r.master_affiliate.users_count}`;
-  }
-  if (r.site_settings) {
-    const isMaint = Number(r.site_settings.maintenance_mode || 0) === 1;
-    const isNewOk = Number(r.site_settings.allow_new_users || 1) === 1;
-    document.getElementById("dot-site").classList.toggle("paused", isMaint);
-    document.getElementById("txt-site-status").textContent = isMaint ? "Site: Maintenance" : "Site: Live";
-    document.getElementById("dot-pay").classList.toggle("paused", !isNewOk);
-    document.getElementById("txt-pay-status").textContent = isNewOk ? "Payouts: Active" : "Signup: Paused";
+  const ma = d.master_affiliate || {};
+  document.getElementById("master-link-inp").value = ma.link || "";
+  document.getElementById("master-link-meta").textContent = `Joined via Master Link (${ma.code || ""}): ${ma.users_count || 0}`;
 
-    document.getElementById("sc-maint").value = String(r.site_settings.maintenance_mode || 0);
-    document.getElementById("sc-newu").value = String(r.site_settings.allow_new_users || 1);
-    document.getElementById("sc-tpts").value = r.site_settings.task_reward_pts || 1;
-    document.getElementById("sc-gpts").value = r.site_settings.game_reward_pts || 2;
-    document.getElementById("sc-rpts").value = r.site_settings.referral_bonus_pts || 25;
-    document.getElementById("sc-ann").value = r.site_settings.announcement_text || "";
+  document.getElementById("sc-maint").value = String(parseInt(st.maintenance_mode || 0, 10));
+  document.getElementById("sc-newu").value = String(parseInt(st.allow_new_users ?? 1, 10));
+  document.getElementById("sc-tpts").value = String(parseInt(st.task_reward_pts || 1, 10));
+  document.getElementById("sc-gpts").value = String(parseInt(st.game_reward_pts || 2, 10));
+  document.getElementById("sc-rpts").value = String(parseInt(st.referral_bonus_pts || 25, 10));
+  document.getElementById("sc-ann").value = String(st.announcement_text || "");
+}
+
+async function loadPanel(showToastOnOk = false) {
+  const k = getKey();
+  if (!k) {
+    if (showToastOnOk) notifyAdm("Admin Key দিন");
+    return;
+  }
+  try {
+    const res = await fetch("/api/admin/overview", {
+      headers: { "X-Admin-Key": k }
+    });
+    const d = await res.json();
+    if (!res.ok || !d.ok) {
+      UNLOCKED = false;
+      if (showToastOnOk) notifyAdm(d.error || "Invalid Admin Key");
+      return;
+    }
+    UNLOCKED = true;
+    renderPanel(d);
+    if (showToastOnOk) notifyAdm("3D Admin Panel Unlocked");
+  } catch (_) {
+    if (showToastOnOk) notifyAdm("Network error");
   }
 }
 
-async function reviewWd(id, decision) {
+async function reviewWd(wid, decision) {
   const k = getKey();
+  if (!k) return notifyAdm("Admin Key required");
   const r = await fetch("/api/admin/withdraw/review", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Admin-Key": k },
-    body: JSON.stringify({ withdraw_id: id, decision }),
-  }).then(x => x.json());
+    body: JSON.stringify({ withdraw_id: wid, decision })
+  }).then(x => x.json()).catch(() => ({ ok: false }));
   if (r.ok) {
-    notifyAdm(`Withdraw #${id} ${r.status}`);
-    loadPanel(false);
+    notifyAdm(`Withdraw #${wid} -> ${r.status}`);
+    await loadPanel(false);
   } else {
-    notifyAdm(r.error || "Error");
+    notifyAdm(r.error || "Failed");
   }
 }
 
 async function addKhata() {
   const k = getKey();
-  if (!k) return notifyAdm("আগে Admin Key দিয়ে আনলক করুন");
+  if (!k) return notifyAdm("Admin Key required");
   const payload = {
     entry_type: document.getElementById("nk-type").value,
     gross_pts: parseInt(document.getElementById("nk-gross").value || "0", 10),
     fee_pts: parseInt(document.getElementById("nk-fee").value || "0", 10),
     net_pts: parseInt(document.getElementById("nk-net").value || "0", 10),
-    note_text: document.getElementById("nk-note").value || "নোট খাতা এন্ট্রি",
+    note_text: document.getElementById("nk-note").value.trim()
   };
   const r = await fetch("/api/admin/note-khata/add", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Admin-Key": k },
-    body: JSON.stringify(payload),
-  }).then(x => x.json());
+    body: JSON.stringify(payload)
+  }).then(x => x.json()).catch(() => ({ ok: false }));
   if (r.ok) {
     document.getElementById("nk-gross").value = "";
     document.getElementById("nk-fee").value = "";
     document.getElementById("nk-net").value = "";
     document.getElementById("nk-note").value = "";
-    notifyAdm("নোট খাতায় সেভ হয়েছে");
-    loadPanel(false);
+    notifyAdm(`নোট খাতা আপডেট হয়েছে (Reserve: ${r.reserve_balance_pts} PTS)`);
+    await loadPanel(false);
   } else {
-    notifyAdm(r.error || "Error");
+    notifyAdm(r.error || "Failed");
   }
 }
 
 async function saveSiteControl() {
   const k = getKey();
-  if (!k) return notifyAdm("আগে Admin Key দিয়ে আনলক করুন");
+  if (!k) return notifyAdm("Admin Key required");
   const payload = {
     maintenance_mode: parseInt(document.getElementById("sc-maint").value || "0", 10),
     allow_new_users: parseInt(document.getElementById("sc-newu").value || "1", 10),
     task_reward_pts: parseInt(document.getElementById("sc-tpts").value || "1", 10),
     game_reward_pts: parseInt(document.getElementById("sc-gpts").value || "2", 10),
     referral_bonus_pts: parseInt(document.getElementById("sc-rpts").value || "25", 10),
-    announcement_text: document.getElementById("sc-ann").value.trim(),
+    announcement_text: document.getElementById("sc-ann").value.trim()
   };
   const r = await fetch("/api/admin/site-control", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Admin-Key": k },
-    body: JSON.stringify(payload),
-  }).then(x => x.json());
+    body: JSON.stringify(payload)
+  }).then(x => x.json()).catch(() => ({ ok: false }));
   if (r.ok) {
     notifyAdm("Site settings saved");
-    loadPanel(false);
+    await loadPanel(false);
   } else {
-    notifyAdm(r.error || "Error");
+    notifyAdm(r.error || "Save failed");
   }
 }
 
 function copyMasterLink() {
-  const el = document.getElementById("master-link-inp");
-  el.select();
-  navigator.clipboard?.writeText(el.value);
-  notifyAdm("Master Referral Link copied!");
+  const inp = document.getElementById("master-link-inp");
+  if (!inp || !inp.value) return notifyAdm("আগে প্যানেল আনলক করুন");
+  inp.select();
+  navigator.clipboard?.writeText(inp.value);
+  notifyAdm("Master Referral Link copied");
 }
 
 setInterval(() => {
-  if (UNLOCKED && getKey()) {
-    loadPanel(false);
-  }
+  if (UNLOCKED) loadPanel(false);
 }, 5000);
 </script>
 </body>
 </html>"""
-
-
-@app.route("/")
-def index():
-    return MINI_APP_HTML
-
-
-@app.route("/admin")
-def admin_panel():
-    return ADMIN_3D_HTML
-
-
-init_db()
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port, debug=False)
