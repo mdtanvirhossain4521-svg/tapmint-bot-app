@@ -1334,7 +1334,9 @@ def api_admin_overview():
 
         total_users = len(all_users)
         active_cutoff = now_utc() - timedelta(minutes=15)
+        today_prefix = now_utc().strftime("%Y-%m-%d")
         active_users_count = 0
+        today_new_users_count = 0
         total_earned_pts_all = 0
         total_circulating_pts = 0
         hardworking_users = []
@@ -1345,6 +1347,9 @@ def api_admin_overview():
             is_online = bool(upd_dt and upd_dt >= active_cutoff)
             if is_online:
                 active_users_count += 1
+            created_str = str(u["created_at"] or "")
+            if created_str.startswith(today_prefix):
+                today_new_users_count += 1
             total_earned_pts_all += int(u["total_earned_pts"] or 0)
             total_circulating_pts += int(u["pts_balance"] or 0)
 
@@ -1377,12 +1382,25 @@ def api_admin_overview():
         offline_users_count = max(0, total_users - active_users_count)
 
         source_totals = {"task": 0, "game": 0, "mining": 0, "spin": 0, "refer": 0, "other": 0}
+        today_source_totals = {"task": 0, "game": 0, "mining": 0, "spin": 0, "refer": 0, "other": 0}
+        today_earned_pts_all = 0
+
         log_rows = conn.execute(
             "SELECT source_type, SUM(pts_delta) AS total_pts FROM earning_logs GROUP BY source_type"
         ).fetchall()
         for lr in log_rows:
             cat = categorize_source(lr["source_type"])
             source_totals[cat] = source_totals.get(cat, 0) + int(lr["total_pts"] or 0)
+
+        today_log_rows = conn.execute(
+            "SELECT source_type, COALESCE(SUM(pts_delta), 0) AS total_pts FROM earning_logs WHERE created_at LIKE ? GROUP BY source_type",
+            (today_prefix + "%",),
+        ).fetchall()
+        for tlr in today_log_rows:
+            t_pts = int(tlr["total_pts"] or 0)
+            today_earned_pts_all += t_pts
+            cat = categorize_source(tlr["source_type"])
+            today_source_totals[cat] = today_source_totals.get(cat, 0) + t_pts
 
         live_feed_rows = conn.execute(
             """
@@ -1423,9 +1441,12 @@ def api_admin_overview():
             "total_users": total_users,
             "active_users": active_users_count,
             "offline_users": offline_users_count,
+            "today_new_users": today_new_users_count,
             "total_earned_pts_all": total_earned_pts_all,
+            "today_earned_pts_all": today_earned_pts_all,
             "total_circulating_pts": total_circulating_pts,
             "source_totals": source_totals,
+            "today_source_totals": today_source_totals,
             "live_earnings": live_earnings,
             "hardworking_users": hardworking_users[:25],
             "saved_wallets": saved_wallets,
@@ -3517,80 +3538,20 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Tapmint Admin panel</title>
+<title>TapMint — 3D Live Admin Panel & নোট খাতা</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
   body {
     background: radial-gradient(circle at 50% 0%, #1d3d46 0%, #0a1418 55%, #05090b 100%);
-    color: #f1f5f9; min-height: 100vh; padding: 14px 12px 48px;
+    color: #f1f5f9; min-height: 100vh; padding: 14px 12px 60px;
   }
-  .wrap { max-width: 920px; margin: 0 auto; }
+  .wrap { max-width: 960px; margin: 0 auto; }
 
-  .hero-3d {
-    position: relative;
-    background: linear-gradient(165deg, rgba(35, 62, 72, 0.96) 0%, rgba(14, 26, 32, 0.98) 60%, rgba(8, 15, 19, 1) 100%);
-    border: 1.5px solid rgba(110, 231, 183, 0.35);
-    border-bottom: 5px solid #04090c;
-    border-radius: 24px;
-    padding: 20px 18px;
-    margin-bottom: 14px;
-    box-shadow: 0 20px 42px rgba(0, 0, 0, 0.72), 0 0 28px rgba(52, 211, 153, 0.14), inset 0 2px 0 rgba(255, 255, 255, 0.16);
-    text-align: center;
-  }
-  .hero-title-3d {
-    font-size: clamp(26px, 6vw, 40px);
-    font-weight: 900;
-    letter-spacing: 0.4px;
-    background: linear-gradient(180deg, #ffffff 0%, #a7f3d0 55%, #34d399 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    text-shadow: 0 6px 18px rgba(16, 185, 129, 0.25);
-    line-height: 1.15;
-  }
-  .hero-sub-3d { font-size: 12px; color: #94a3b8; margin-top: 6px; font-weight: 600; }
-
-  .panel-3d {
-    background: linear-gradient(175deg, rgba(26, 44, 52, 0.96) 0%, rgba(12, 21, 26, 0.99) 100%);
-    border: 1px solid rgba(148, 163, 184, 0.2);
-    border-bottom: 4px solid rgba(4, 9, 12, 0.95);
-    border-radius: 20px;
-    padding: 15px;
-    margin-bottom: 13px;
-    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  }
-  .sec-title { font-size: 16px; font-weight: 800; color: #ffffff; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-
-  .grid-stat { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin-bottom: 13px; }
-  .stat-3d {
-    background: linear-gradient(175deg, rgba(28, 48, 56, 0.95), rgba(10, 18, 22, 0.99));
-    border: 1px solid rgba(148, 163, 184, 0.2);
-    border-bottom: 3px solid #04090c;
-    border-radius: 16px; padding: 12px;
-    box-shadow: 0 10px 20px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  }
-  .stat-lbl { font-size: 11px; color: #94a3b8; font-weight: 700; }
-  .stat-v { font-size: 21px; font-weight: 900; color: #34d399; margin-top: 3px; }
-  .stat-v.gold { color: #facc15; }
-  .stat-v.sky { color: #38bdf8; }
-  .stat-v.rose { color: #fb7185; }
-
-  .src-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
-  .src-box {
-    background: rgba(8, 15, 19, 0.92);
-    border: 1px solid rgba(52, 211, 153, 0.22);
-    border-radius: 13px; padding: 10px; text-align: center;
-  }
-  .src-name { font-size: 11px; color: #94a3b8; font-weight: 700; text-transform: uppercase; }
-  .src-pts { font-size: 16px; font-weight: 900; color: #4ade80; margin-top: 3px; }
-
-  input, select {
-    width: 100%; background: rgba(7, 13, 17, 0.95); border: 1px solid rgba(148, 163, 184, 0.24);
-    color: #fff; border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-bottom: 9px;
-    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6);
-  }
   .btn-3d {
-    border: none; border-radius: 13px; padding: 10px 14px; font-weight: 800;
-    cursor: pointer; font-size: 13px; transition: transform 0.08s ease;
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 13px; padding: 9px 13px; font-weight: 800;
+    cursor: pointer; font-size: 12px; transition: transform 0.08s ease;
+    box-shadow: 0 7px 15px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.25);
   }
   .btn-3d:active { transform: translateY(2px); }
   .btn-g {
@@ -3604,6 +3565,100 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
   .btn-r {
     background: linear-gradient(180deg, #f87171 0%, #ef4444 75%, #b91c1c 100%);
     color: #fff; border-bottom: 3px solid #7f1d1d;
+  }
+  .btn-y {
+    background: linear-gradient(180deg, #fde047 0%, #eab308 70%, #ca8a04 100%);
+    color: #1e1b04; border-bottom: 3px solid #854d0e;
+  }
+  .btn-d {
+    background: linear-gradient(180deg, #334155 0%, #1e293b 75%, #0f172a 100%);
+    color: #e2e8f0; border-bottom: 3px solid #020617;
+  }
+
+  .hero-3d {
+    position: relative;
+    background: linear-gradient(165deg, rgba(35, 62, 72, 0.96) 0%, rgba(14, 26, 32, 0.98) 60%, rgba(8, 15, 19, 1) 100%);
+    border: 1.5px solid rgba(110, 231, 183, 0.35);
+    border-bottom: 5px solid #04090c;
+    border-radius: 24px;
+    padding: 18px 16px;
+    margin-bottom: 14px;
+    box-shadow: 0 20px 42px rgba(0, 0, 0, 0.72), 0 0 28px rgba(52, 211, 153, 0.14), inset 0 2px 0 rgba(255, 255, 255, 0.16);
+  }
+  .hero-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .hero-title-3d {
+    font-size: clamp(22px, 5vw, 32px);
+    font-weight: 900;
+    background: linear-gradient(180deg, #ffffff 0%, #a7f3d0 55%, #34d399 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    line-height: 1.15;
+  }
+  .hero-sub-3d { font-size: 12px; color: #94a3b8; margin-top: 4px; font-weight: 600; }
+
+  .tab-bar-3d {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+    gap: 8px; margin-bottom: 14px;
+  }
+  .tab-btn-3d {
+    background: linear-gradient(180deg, rgba(35, 52, 64, 0.94), rgba(16, 26, 34, 0.98));
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-bottom: 4px solid #060b0f;
+    color: #cbd5e1; border-radius: 15px; padding: 10px 8px;
+    font-size: 12px; font-weight: 800; cursor: pointer; text-align: center;
+    box-shadow: 0 8px 16px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.12);
+  }
+  .tab-btn-3d.active {
+    background: linear-gradient(180deg, #6ee7b7 0%, #34d399 58%, #10b981 100%);
+    color: #052e16; font-weight: 900; border-color: #a7f3d0; border-bottom: 4px solid #059669;
+    box-shadow: 0 0 20px rgba(52, 211, 153, 0.45), 0 8px 18px rgba(0,0,0,0.5);
+  }
+
+  .tab-page { display: none; }
+  .tab-page.active { display: block; }
+
+  .grid-stat-6 { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin-bottom: 13px; }
+  .stat-3d {
+    background: linear-gradient(175deg, rgba(28, 48, 56, 0.95), rgba(10, 18, 22, 0.99));
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-bottom: 4px solid #04090c;
+    border-radius: 17px; padding: 12px;
+    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+  .stat-lbl { font-size: 11px; color: #94a3b8; font-weight: 700; }
+  .stat-v { font-size: 20px; font-weight: 900; color: #34d399; margin-top: 4px; }
+  .stat-v.gold { color: #facc15; }
+  .stat-v.sky { color: #38bdf8; }
+  .stat-v.rose { color: #fb7185; }
+  .stat-v.mint { color: #6ee7b7; }
+  .stat-sub { font-size: 10px; color: #64748b; margin-top: 2px; }
+
+  .panel-3d {
+    background: linear-gradient(175deg, rgba(26, 44, 52, 0.96) 0%, rgba(12, 21, 26, 0.99) 100%);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-bottom: 4px solid rgba(4, 9, 12, 0.95);
+    border-radius: 20px;
+    padding: 15px;
+    margin-bottom: 13px;
+    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+  .sec-title { font-size: 15px; font-weight: 800; color: #ffffff; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+  .src-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .src-box {
+    background: rgba(8, 15, 19, 0.92);
+    border: 1px solid rgba(52, 211, 153, 0.24);
+    border-bottom: 3px solid #04080b;
+    border-radius: 14px; padding: 10px; text-align: center;
+  }
+  .src-name { font-size: 11px; color: #94a3b8; font-weight: 800; text-transform: uppercase; }
+  .src-pts { font-size: 16px; font-weight: 900; color: #4ade80; margin-top: 3px; }
+  .src-today { font-size: 11px; color: #facc15; font-weight: 700; margin-top: 2px; }
+
+  input, select {
+    width: 100%; background: rgba(7, 13, 17, 0.95); border: 1px solid rgba(148, 163, 184, 0.24);
+    color: #fff; border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-bottom: 9px;
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6);
   }
 
   .item-row {
@@ -3621,170 +3676,309 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
     background: rgba(100, 116, 139, 0.2); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3);
   }
   .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 13px; }
-  .scroll-box { max-height: 310px; overflow-y: auto; padding-right: 2px; }
+  .scroll-box { max-height: 330px; overflow-y: auto; padding-right: 2px; }
+  .toast-3d {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 99;
+    background: #102a31; border: 1.5px solid #34d399; color: #ecfdf5;
+    padding: 10px 18px; border-radius: 14px; font-size: 13px; font-weight: 800;
+    display: none; box-shadow: 0 12px 26px rgba(0,0,0,0.65);
+  }
 </style>
 </head>
 <body>
+<div class="toast-3d" id="adm-toast"></div>
+
 <div class="wrap">
   <div class="hero-3d">
-    <div class="hero-title-3d">Tapmint Admin panel</div>
-    <div class="hero-sub-3d">3D Command Center • Live Members, Source PTS, Hardworking Users, Wallets & Master Affiliate</div>
-    <div style="max-width:440px;margin:14px auto 0;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
-      <input type="password" id="adm-key" placeholder="Enter TAPMINT_ADMIN_KEY" style="margin-bottom:0;flex:1;min-width:200px;" />
-      <button class="btn-3d btn-g" onclick="loadPanel(true)">Unlock & Live Sync</button>
+    <div class="hero-top">
+      <div>
+        <div class="hero-title-3d">TapMint — 3D Live Admin Panel & নোট খাতা</div>
+        <div class="hero-sub-3d">রিয়েল-টাইম সদস্য পরিসংখ্যান • আজকের ও সর্বমোট PTS আয় • সম্পূর্ণ 3D সাইট কন্ট্রোল</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span class="pill-on" id="live-sync-badge">● Live Sync Ready</span>
+      </div>
+    </div>
+
+    <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <input type="password" id="adm-key" placeholder="Enter TAPMINT_ADMIN_KEY (e.g. TAPMINT_ADMIN_99)" style="margin-bottom:0;flex:1;min-width:210px;" />
+      <button class="btn-3d btn-g" onclick="loadPanel(true)">🔓 Unlock & Live Sync</button>
+      <button class="btn-3d btn-b" onclick="loadPanel(false)">🔄 Refresh Now</button>
     </div>
   </div>
 
-  <div class="grid-stat">
-    <div class="stat-3d"><div class="stat-lbl">Total Members</div><div class="stat-v sky" id="st-total-u">0</div></div>
-    <div class="stat-3d"><div class="stat-lbl">Active Now (15m)</div><div class="stat-v" id="st-act-u">0</div></div>
-    <div class="stat-3d"><div class="stat-lbl">Offline Members</div><div class="stat-v rose" id="st-off-u">0</div></div>
-    <div class="stat-3d"><div class="stat-lbl">Total Earned PTS</div><div class="stat-v gold" id="st-earned-pts">0</div></div>
-    <div class="stat-3d"><div class="stat-lbl">Reserve Ledger PTS</div><div class="stat-v" id="st-res">0</div></div>
+  <div class="grid-stat-6">
+    <div class="stat-3d">
+      <div class="stat-lbl">মোট ইউজার (Total Users)</div>
+      <div class="stat-v sky" id="st-total-u">0</div>
+      <div class="stat-sub" id="st-off-sub">Offline: 0</div>
+    </div>
+    <div class="stat-3d">
+      <div class="stat-lbl">অ্যাক্টিভ ইউজার (15m)</div>
+      <div class="stat-v" id="st-act-u">0</div>
+      <div class="stat-sub">এখন লাইভ সক্রিয়</div>
+    </div>
+    <div class="stat-3d">
+      <div class="stat-lbl">আজকে নতুন ইউজার</div>
+      <div class="stat-v mint" id="st-today-u">0</div>
+      <div class="stat-sub">আজকের নতুন জয়েন</div>
+    </div>
+    <div class="stat-3d">
+      <div class="stat-lbl">সাইটের মোট PTS আয়</div>
+      <div class="stat-v gold" id="st-earned-pts">0</div>
+      <div class="stat-sub" id="st-circ-sub">Circulating: 0 PTS</div>
+    </div>
+    <div class="stat-3d">
+      <div class="stat-lbl">আজকের (দৈনিক) PTS আয়</div>
+      <div class="stat-v" id="st-today-pts">0</div>
+      <div class="stat-sub">আজ সব ইউজারের আয়</div>
+    </div>
+    <div class="stat-3d">
+      <div class="stat-lbl">নোট খাতা রিজার্ভ PTS</div>
+      <div class="stat-v gold" id="st-res">0</div>
+      <div class="stat-sub" id="st-tier3-sub">Tier3 Units: 0</div>
+    </div>
   </div>
 
-  <div class="panel-3d">
-    <div class="sec-title">
-      <span>Live Source PTS Breakdown & Live Earning Feed</span>
-      <span style="font-size:11px;color:#34d399;" id="live-sync-badge">● Auto-Refresh 5s</span>
-    </div>
-    <div class="src-grid">
-      <div class="src-box"><div class="src-name">Task PTS</div><div class="src-pts" id="src-task">0</div></div>
-      <div class="src-box"><div class="src-name">Game PTS</div><div class="src-pts" id="src-game">0</div></div>
-      <div class="src-box"><div class="src-name">Mining PTS</div><div class="src-pts" id="src-mining">0</div></div>
-      <div class="src-box"><div class="src-name">Spin PTS</div><div class="src-pts" id="src-spin">0</div></div>
-      <div class="src-box"><div class="src-name">Refer PTS</div><div class="src-pts" id="src-refer">0</div></div>
-    </div>
-    <div class="scroll-box" id="live-earn-list">
-      <div style="font-size:12px;color:#94a3b8;">অ্যাডমিন কি দিয়ে আনলক করলে লাইভ আর্নিং দেখা যাবে।</div>
-    </div>
+  <div class="tab-bar-3d">
+    <button class="tab-btn-3d active" id="tb-overview" onclick="switchAdminTab('overview')">📊 Overview & PTS</button>
+    <button class="tab-btn-3d" id="tb-users" onclick="switchAdminTab('users')">👥 Users & Wallets</button>
+    <button class="tab-btn-3d" id="tb-withdraw" onclick="switchAdminTab('withdraw')">💸 Withdrawals</button>
+    <button class="tab-btn-3d" id="tb-khata" onclick="switchAdminTab('khata')">📒 নোট খাতা</button>
+    <button class="tab-btn-3d" id="tb-control" onclick="switchAdminTab('control')">🎛 Site Control</button>
   </div>
 
-  <div class="two-col">
+  <!-- TAB 1: OVERVIEW & SOURCE PTS -->
+  <section class="tab-page active" id="tp-overview">
     <div class="panel-3d">
-      <div class="sec-title"><span>Most Hardworking Users (Top Earners)</span></div>
-      <div class="scroll-box" id="top-users-list">
-        <div style="font-size:12px;color:#94a3b8;">কোনো ইউজার ডেটা লোড হয়নি।</div>
+      <div class="sec-title">
+        <span>সোর্স অনুযায়ী মোট PTS ও আজকের (দৈনিক) PTS আয়</span>
+        <span style="font-size:11px;color:#facc15;">সবুজ = সর্বমোট PTS • হলুদ = আজকের PTS</span>
+      </div>
+      <div class="src-grid">
+        <div class="src-box">
+          <div class="src-name">Tasks</div>
+          <div class="src-pts" id="src-task">0</div>
+          <div class="src-today" id="tsrc-task">Today: 0</div>
+        </div>
+        <div class="src-box">
+          <div class="src-name">Games</div>
+          <div class="src-pts" id="src-game">0</div>
+          <div class="src-today" id="tsrc-game">Today: 0</div>
+        </div>
+        <div class="src-box">
+          <div class="src-name">Mining</div>
+          <div class="src-pts" id="src-mining">0</div>
+          <div class="src-today" id="tsrc-mining">Today: 0</div>
+        </div>
+        <div class="src-box">
+          <div class="src-name">Spin</div>
+          <div class="src-pts" id="src-spin">0</div>
+          <div class="src-today" id="tsrc-spin">Today: 0</div>
+        </div>
+        <div class="src-box">
+          <div class="src-name">Refer</div>
+          <div class="src-pts" id="src-refer">0</div>
+          <div class="src-today" id="tsrc-refer">Today: 0</div>
+        </div>
       </div>
     </div>
 
     <div class="panel-3d">
-      <div class="sec-title"><span>Saved & Verified User Wallets</span></div>
-      <div class="scroll-box" id="saved-wallets-list">
-        <div style="font-size:12px;color:#94a3b8;">কোনো সেভ করা ওয়ালেট লোড হয়নি।</div>
+      <div class="sec-title"><span>Master / Affiliate Referral Link</span></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <input type="text" id="master-ref-link" readonly style="margin-bottom:0;flex:1;min-width:220px;" placeholder="Unlock panel to view Master Affiliate Link" />
+        <button class="btn-3d btn-b" onclick="copyMasterRef()">📋 Copy Master Link</button>
       </div>
+      <div style="font-size:12px;color:#94a3b8;margin-top:8px;" id="master-ref-meta">Master Affiliate Users: 0</div>
     </div>
-  </div>
 
-  <div class="panel-3d">
-    <div class="sec-title"><span>Master / Affiliate Referral Link</span></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <input type="text" id="master-ref-link" readonly style="margin-bottom:0;flex:1;min-width:220px;" placeholder="Master Affiliate Link" />
-      <button class="btn-3d btn-b" onclick="copyMasterRef()">Copy Master Link</button>
-    </div>
-    <div style="font-size:12px;color:#94a3b8;margin-top:8px;" id="master-ref-meta">Master Affiliate Users: 0</div>
-  </div>
-
-  <div class="two-col">
     <div class="panel-3d">
-      <div class="sec-title"><span>Full Site Control & Reward Settings</span></div>
-      <label style="font-size:11px;color:#94a3b8;">Maintenance Mode</label>
-      <select id="sc-maint">
-        <option value="0">Normal Live (0)</option>
-        <option value="1">Maintenance Locked (1)</option>
-      </select>
-      <label style="font-size:11px;color:#94a3b8;">New User Registration</label>
-      <select id="sc-newu">
-        <option value="1">Allow New Users (1)</option>
-        <option value="0">Pause New Signups (0)</option>
-      </select>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
-        <div>
-          <label style="font-size:11px;color:#94a3b8;">Task PTS</label>
-          <input type="number" id="sc-tpts" value="1" />
-        </div>
-        <div>
-          <label style="font-size:11px;color:#94a3b8;">Game PTS</label>
-          <input type="number" id="sc-gpts" value="2" />
-        </div>
-        <div>
-          <label style="font-size:11px;color:#94a3b8;">Ref Bonus</label>
-          <input type="number" id="sc-rpts" value="25" />
-        </div>
-      </div>
-      <input type="text" id="sc-ann" placeholder="Site Notice / Announcement" />
-      <button class="btn-3d btn-g" style="width:100%;" onclick="saveSiteControl()">Save Site Control</button>
-
-      <div style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(148,163,184,0.16);">
-        <div style="font-size:13px;font-weight:800;margin-bottom:8px;">Manual User PTS Adjust</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <input type="text" id="ub-uid" placeholder="user_id or tg_12345" style="margin-bottom:0;" />
-          <input type="number" id="ub-delta" placeholder="+100 or -50" style="margin-bottom:0;" />
-        </div>
-        <button class="btn-3d btn-b" style="width:100%;margin-top:8px;" onclick="adjustUserPts()">Apply PTS Change</button>
+      <div class="sec-title"><span>Live Earning Feed (সাম্প্রতিক লাইভ PTS আয়)</span></div>
+      <div class="scroll-box" id="live-earn-list">
+        <div style="font-size:12px;color:#94a3b8;">অ্যাডমিন কি দিয়ে আনলক করলে লাইভ আর্নিং দেখা যাবে।</div>
       </div>
     </div>
+  </section>
 
+  <!-- TAB 2: USERS & WALLETS -->
+  <section class="tab-page" id="tp-users">
+    <div class="two-col">
+      <div class="panel-3d">
+        <div class="sec-title"><span>Most Hardworking Users (Top Earners)</span></div>
+        <div class="scroll-box" id="top-users-list">
+          <div style="font-size:12px;color:#94a3b8;">কোনো ইউজার ডেটা লোড হয়নি।</div>
+        </div>
+      </div>
+
+      <div class="panel-3d">
+        <div class="sec-title"><span>Saved & Verified User Wallets</span></div>
+        <div class="scroll-box" id="saved-wallets-list">
+          <div style="font-size:12px;color:#94a3b8;">কোনো সেভ করা ওয়ালেট লোড হয়নি।</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: WITHDRAWALS -->
+  <section class="tab-page" id="tp-withdraw">
     <div class="panel-3d">
       <div class="sec-title"><span>Pending Withdrawals</span></div>
-      <div class="scroll-box" id="w-list"></div>
+      <div class="scroll-box" id="w-list">
+        <div style="font-size:13px;color:#94a3b8;">কোনো পেন্ডিং উইথড্র নেই</div>
+      </div>
     </div>
-  </div>
+  </section>
 
-  <div class="two-col">
-    <div class="panel-3d">
-      <div class="sec-title"><span>নোট খাতা (Manual Entry)</span></div>
-      <select id="nk-type">
-        <option value="tier3_ad_inflow">Tier 3 Ad Inflow</option>
-        <option value="withdraw_fee_inflow">Withdraw Fee Inflow</option>
-        <option value="withdraw_approved_outflow">Withdraw Approved Outflow</option>
-      </select>
-      <input type="number" id="nk-gross" placeholder="Gross PTS" value="0" />
-      <input type="number" id="nk-fee" placeholder="Fee PTS" value="0" />
-      <input type="number" id="nk-net" placeholder="Net PTS" value="0" />
-      <input type="text" id="nk-note" placeholder="নোট খাতার বিবরণ" />
-      <button class="btn-3d btn-g" style="width:100%;" onclick="addKhata()">Save to নোট খাতা</button>
-    </div>
+  <!-- TAB 4: NOTE KHATA -->
+  <section class="tab-page" id="tp-khata">
+    <div class="two-col">
+      <div class="panel-3d">
+        <div class="sec-title"><span>নোট খাতা (Manual Entry)</span></div>
+        <select id="nk-type">
+          <option value="tier3_ad_inflow">Tier 3 Ad Inflow</option>
+          <option value="withdraw_fee_inflow">Withdraw Fee Inflow</option>
+          <option value="withdraw_approved_outflow">Withdraw Approved Outflow</option>
+        </select>
+        <input type="number" id="nk-gross" placeholder="Gross PTS" value="0" />
+        <input type="number" id="nk-fee" placeholder="Fee PTS" value="0" />
+        <input type="number" id="nk-net" placeholder="Net PTS" value="0" />
+        <input type="text" id="nk-note" placeholder="নোট খাতার বিবরণ" />
+        <button class="btn-3d btn-g" style="width:100%;" onclick="addKhata()">💾 Save to নোট খাতা</button>
+      </div>
 
-    <div class="panel-3d">
-      <div class="sec-title"><span>নোট খাতা লেজার লগ</span></div>
-      <div class="scroll-box" id="nk-list"></div>
+      <div class="panel-3d">
+        <div class="sec-title"><span>নোট খাতা লেজার লগ</span></div>
+        <div class="scroll-box" id="nk-list"></div>
+      </div>
     </div>
-  </div>
+  </section>
+
+  <!-- TAB 5: SITE CONTROL -->
+  <section class="tab-page" id="tp-control">
+    <div class="two-col">
+      <div class="panel-3d">
+        <div class="sec-title"><span>Full Site Control & Reward Settings</span></div>
+        <label style="font-size:11px;color:#94a3b8;">Maintenance Mode</label>
+        <select id="sc-maint">
+          <option value="0">Normal Live (0)</option>
+          <option value="1">Maintenance Locked (1)</option>
+        </select>
+        <label style="font-size:11px;color:#94a3b8;">New User Registration</label>
+        <select id="sc-newu">
+          <option value="1">Allow New Users (1)</option>
+          <option value="0">Pause New Signups (0)</option>
+        </select>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+          <div>
+            <label style="font-size:11px;color:#94a3b8;">Task PTS</label>
+            <input type="number" id="sc-tpts" value="1" />
+          </div>
+          <div>
+            <label style="font-size:11px;color:#94a3b8;">Game PTS</label>
+            <input type="number" id="sc-gpts" value="2" />
+          </div>
+          <div>
+            <label style="font-size:11px;color:#94a3b8;">Ref Bonus</label>
+            <input type="number" id="sc-rpts" value="25" />
+          </div>
+        </div>
+        <input type="text" id="sc-ann" placeholder="Site Notice / Announcement" />
+        <button class="btn-3d btn-g" style="width:100%;" onclick="saveSiteControl()">✅ Save Site Control</button>
+      </div>
+
+      <div class="panel-3d">
+        <div class="sec-title"><span>Manual User PTS Adjust</span></div>
+        <input type="text" id="ub-uid" placeholder="user_id or tg_12345" />
+        <input type="number" id="ub-delta" placeholder="+100 or -50" />
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+          <button class="btn-3d btn-g" onclick="quickDelta(50)">+50 PTS</button>
+          <button class="btn-3d btn-y" onclick="quickDelta(-50)">-50 PTS</button>
+        </div>
+        <button class="btn-3d btn-b" style="width:100%;" onclick="adjustUserPts()">⚡ Apply PTS Change</button>
+      </div>
+    </div>
+  </section>
 </div>
 
 <script>
 let PANEL_UNLOCKED = false;
 
+function admToast(msg) {
+  const el = document.getElementById("adm-toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.style.display = "block";
+  clearTimeout(window._at);
+  window._at = setTimeout(() => { el.style.display = "none"; }, 2800);
+}
+
+function switchAdminTab(tabName) {
+  document.querySelectorAll(".tab-page").forEach(p => p.classList.remove("active"));
+  document.querySelectorAll(".tab-btn-3d").forEach(b => b.classList.remove("active"));
+  const page = document.getElementById("tp-" + tabName);
+  const btn = document.getElementById("tb-" + tabName);
+  if (page) page.classList.add("active");
+  if (btn) btn.classList.add("active");
+}
+
 function getKey() {
   return document.getElementById("adm-key").value.trim();
+}
+
+function quickDelta(val) {
+  const inp = document.getElementById("ub-delta");
+  const cur = parseInt(inp.value || "0", 10);
+  inp.value = String((isNaN(cur) ? 0 : cur) + val);
 }
 
 async function loadPanel(showAlertOnFail = false) {
   const k = getKey();
   if (!k) {
-    if (showAlertOnFail) alert("আগে TAPMINT_ADMIN_KEY দিন");
+    if (showAlertOnFail) admToast("আগে TAPMINT_ADMIN_KEY দিন");
     return;
   }
   const r = await fetch("/api/admin/overview?admin_key=" + encodeURIComponent(k)).then(x => x.json());
   if (!r.ok) {
-    if (showAlertOnFail) alert(r.error || "Unauthorized");
+    if (showAlertOnFail) admToast(r.error || "Unauthorized");
     return;
   }
   PANEL_UNLOCKED = true;
+  document.getElementById("live-sync-badge").textContent = "● Live Sync Active (5s)";
 
-  document.getElementById("st-total-u").textContent = r.total_users;
-  document.getElementById("st-act-u").textContent = r.active_users;
-  document.getElementById("st-off-u").textContent = r.offline_users;
+  const totalU = Number(r.total_users || 0);
+  const actU = Number(r.active_users || 0);
+  const offU = Number(r.offline_users || 0);
+  const todayU = Number(r.today_new_users || 0);
+
+  document.getElementById("st-total-u").textContent = totalU.toLocaleString();
+  document.getElementById("st-off-sub").textContent = `Offline: ${offU.toLocaleString()}`;
+  document.getElementById("st-act-u").textContent = actU.toLocaleString();
+  document.getElementById("st-today-u").textContent = "+" + todayU.toLocaleString();
+
   document.getElementById("st-earned-pts").textContent = Number(r.total_earned_pts_all || 0).toLocaleString();
+  document.getElementById("st-circ-sub").textContent = `Circulating: ${Number(r.total_circulating_pts || 0).toLocaleString()} PTS`;
+  document.getElementById("st-today-pts").textContent = Number(r.today_earned_pts_all || 0).toLocaleString();
+
   document.getElementById("st-res").textContent = Number(r.reserve_balance_pts || 0).toLocaleString();
+  document.getElementById("st-tier3-sub").textContent = `Tier3 Units: ${Number(r.tier3_ad_units || 0).toLocaleString()}`;
 
   const st = r.source_totals || {};
+  const tst = r.today_source_totals || {};
   document.getElementById("src-task").textContent = Number(st.task || 0).toLocaleString();
+  document.getElementById("tsrc-task").textContent = "Today: " + Number(tst.task || 0).toLocaleString();
+
   document.getElementById("src-game").textContent = Number(st.game || 0).toLocaleString();
+  document.getElementById("tsrc-game").textContent = "Today: " + Number(tst.game || 0).toLocaleString();
+
   document.getElementById("src-mining").textContent = Number(st.mining || 0).toLocaleString();
+  document.getElementById("tsrc-mining").textContent = "Today: " + Number(tst.mining || 0).toLocaleString();
+
   document.getElementById("src-spin").textContent = Number(st.spin || 0).toLocaleString();
+  document.getElementById("tsrc-spin").textContent = "Today: " + Number(tst.spin || 0).toLocaleString();
+
   document.getElementById("src-refer").textContent = Number(st.refer || 0).toLocaleString();
+  document.getElementById("tsrc-refer").textContent = "Today: " + Number(tst.refer || 0).toLocaleString();
 
   const leBox = document.getElementById("live-earn-list");
   leBox.innerHTML = "";
@@ -3905,10 +4099,10 @@ async function loadPanel(showAlertOnFail = false) {
 
 function copyMasterRef() {
   const inp = document.getElementById("master-ref-link");
-  if (!inp.value) return alert("আগে প্যানেল আনলক করুন");
+  if (!inp.value) return admToast("আগে প্যানেল আনলক করুন");
   inp.select();
   navigator.clipboard?.writeText(inp.value);
-  alert("Master Affiliate Link কপি হয়েছে");
+  admToast("Master Affiliate Link কপি হয়েছে");
 }
 
 async function saveSiteControl() {
@@ -3926,10 +4120,10 @@ async function saveSiteControl() {
     body: JSON.stringify(payload)
   }).then(x => x.json());
   if (r.ok) {
-    alert("Site Control সেভ হয়েছে");
+    admToast("Site Control সেভ হয়েছে");
     loadPanel(false);
   } else {
-    alert(r.error || "Failed");
+    admToast(r.error || "Failed");
   }
 }
 
@@ -3944,10 +4138,10 @@ async function adjustUserPts() {
     body: JSON.stringify(payload)
   }).then(x => x.json());
   if (r.ok) {
-    alert(`Updated ${r.user_id} balance -> ${r.new_balance} PTS`);
+    admToast(`Updated ${r.user_id} balance -> ${r.new_balance} PTS`);
     loadPanel(false);
   } else {
-    alert(r.error || "Failed");
+    admToast(r.error || "Failed");
   }
 }
 
@@ -3957,8 +4151,12 @@ async function reviewW(wid, decision) {
     headers: { "Content-Type": "application/json", "X-Admin-Key": getKey() },
     body: JSON.stringify({ withdraw_id: wid, decision })
   }).then(x => x.json());
-  if (r.ok) loadPanel(false);
-  else alert(r.error || "Failed");
+  if (r.ok) {
+    admToast(`Withdraw #${wid} ${decision}`);
+    loadPanel(false);
+  } else {
+    admToast(r.error || "Failed");
+  }
 }
 
 async function addKhata() {
@@ -3976,9 +4174,10 @@ async function addKhata() {
   }).then(x => x.json());
   if (r.ok) {
     document.getElementById("nk-note").value = "";
+    admToast("নোট খাতায় সেভ হয়েছে");
     loadPanel(false);
   } else {
-    alert(r.error || "Failed");
+    admToast(r.error || "Failed");
   }
 }
 
