@@ -3538,150 +3538,316 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>TapMint — 3D Live Admin Panel & নোট খাতা</title>
+<title>TapMint — 3D Isometric Admin Panel & নোট খাতা</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
   body {
-    background: radial-gradient(circle at 50% 0%, #1d3d46 0%, #0a1418 55%, #05090b 100%);
-    color: #f1f5f9; min-height: 100vh; padding: 14px 12px 60px;
+    background:
+      radial-gradient(circle at 18% 12%, rgba(16, 185, 129, 0.22) 0%, transparent 42%),
+      radial-gradient(circle at 85% 20%, rgba(56, 189, 248, 0.2) 0%, transparent 45%),
+      linear-gradient(160deg, #060b14 0%, #0b1624 48%, #050911 100%);
+    color: #f8fafc;
+    min-height: 100vh;
+    padding: 14px 12px 70px;
+    perspective: 1200px;
   }
-  .wrap { max-width: 960px; margin: 0 auto; }
+  .wrap { max-width: 1020px; margin: 0 auto; }
 
+  /* 3D Buttons with Deep Extrusion */
   .btn-3d {
-    border: 1px solid rgba(255,255,255,0.2);
-    border-radius: 13px; padding: 9px 13px; font-weight: 800;
-    cursor: pointer; font-size: 12px; transition: transform 0.08s ease;
-    box-shadow: 0 7px 15px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.25);
+    position: relative;
+    border: 1px solid rgba(255,255,255,0.28);
+    border-radius: 14px;
+    padding: 10px 15px;
+    font-weight: 900;
+    cursor: pointer;
+    font-size: 12px;
+    letter-spacing: 0.2px;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+    transform: translateY(-2px);
   }
   .btn-3d:active { transform: translateY(2px); }
   .btn-g {
-    background: linear-gradient(180deg, #6ee7b7 0%, #34d399 65%, #10b981 100%);
-    color: #052e16; border-bottom: 3px solid #059669;
+    background: linear-gradient(180deg, #6ee7b7 0%, #10b981 70%, #047857 100%);
+    color: #022c22;
+    box-shadow: 0 6px 0 #064e3b, 0 12px 24px rgba(16, 185, 129, 0.45), inset 0 1.5px 0 rgba(255,255,255,0.75);
   }
   .btn-b {
-    background: linear-gradient(180deg, #38bdf8 0%, #0284c7 70%, #0369a1 100%);
-    color: #fff; border-bottom: 3px solid #075985;
+    background: linear-gradient(180deg, #7dd3fc 0%, #0284c7 70%, #0369a1 100%);
+    color: #ffffff;
+    box-shadow: 0 6px 0 #0c4a6e, 0 12px 24px rgba(2, 132, 199, 0.45), inset 0 1.5px 0 rgba(255,255,255,0.65);
   }
   .btn-r {
-    background: linear-gradient(180deg, #f87171 0%, #ef4444 75%, #b91c1c 100%);
-    color: #fff; border-bottom: 3px solid #7f1d1d;
+    background: linear-gradient(180deg, #fca5a5 0%, #dc2626 75%, #991b1b 100%);
+    color: #ffffff;
+    box-shadow: 0 6px 0 #7f1d1d, 0 12px 22px rgba(220, 38, 38, 0.42), inset 0 1.5px 0 rgba(255,255,255,0.55);
   }
   .btn-y {
-    background: linear-gradient(180deg, #fde047 0%, #eab308 70%, #ca8a04 100%);
-    color: #1e1b04; border-bottom: 3px solid #854d0e;
-  }
-  .btn-d {
-    background: linear-gradient(180deg, #334155 0%, #1e293b 75%, #0f172a 100%);
-    color: #e2e8f0; border-bottom: 3px solid #020617;
+    background: linear-gradient(180deg, #fef08a 0%, #eab308 70%, #a16207 100%);
+    color: #1c1917;
+    box-shadow: 0 6px 0 #713f12, 0 12px 22px rgba(234, 179, 8, 0.4), inset 0 1.5px 0 rgba(255,255,255,0.75);
   }
 
+  /* 3D Hero Command Center with Isometric Server Cube */
   .hero-3d {
     position: relative;
-    background: linear-gradient(165deg, rgba(35, 62, 72, 0.96) 0%, rgba(14, 26, 32, 0.98) 60%, rgba(8, 15, 19, 1) 100%);
-    border: 1.5px solid rgba(110, 231, 183, 0.35);
-    border-bottom: 5px solid #04090c;
-    border-radius: 24px;
-    padding: 18px 16px;
-    margin-bottom: 14px;
-    box-shadow: 0 20px 42px rgba(0, 0, 0, 0.72), 0 0 28px rgba(52, 211, 153, 0.14), inset 0 2px 0 rgba(255, 255, 255, 0.16);
+    background: linear-gradient(145deg, rgba(22, 38, 58, 0.92) 0%, rgba(10, 18, 30, 0.96) 65%, rgba(6, 11, 20, 0.99) 100%);
+    border: 1.5px solid rgba(56, 189, 248, 0.38);
+    border-radius: 26px;
+    padding: 20px 18px;
+    margin-bottom: 18px;
+    box-shadow:
+      0 12px 0 #040811,
+      0 26px 50px rgba(0, 0, 0, 0.8),
+      0 0 36px rgba(16, 185, 129, 0.18),
+      inset 0 2px 0 rgba(255, 255, 255, 0.2);
+    overflow: hidden;
   }
-  .hero-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .hero-flex {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
   .hero-title-3d {
-    font-size: clamp(22px, 5vw, 32px);
+    font-size: clamp(22px, 4.6vw, 34px);
     font-weight: 900;
-    background: linear-gradient(180deg, #ffffff 0%, #a7f3d0 55%, #34d399 100%);
+    background: linear-gradient(180deg, #ffffff 0%, #bae6fd 48%, #34d399 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 4px 10px rgba(56, 189, 248, 0.35));
     line-height: 1.15;
   }
-  .hero-sub-3d { font-size: 12px; color: #94a3b8; margin-top: 4px; font-weight: 600; }
+  .hero-sub-3d { font-size: 12px; color: #94a3b8; margin-top: 5px; font-weight: 600; }
 
+  /* 3D Isometric Server Tower Animation */
+  @keyframes float3d {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-7px); }
+  }
+  .iso-stage {
+    width: 118px;
+    height: 102px;
+    position: relative;
+    animation: float3d 3.4s ease-in-out infinite;
+    flex-shrink: 0;
+  }
+  .iso-layer {
+    position: absolute;
+    left: 24px;
+    width: 68px;
+    height: 68px;
+    border-radius: 16px;
+    transform: rotateX(56deg) rotateZ(45deg);
+    transition: all 0.3s ease;
+  }
+  .iso-l1 {
+    top: 42px;
+    background: linear-gradient(135deg, #0f172a, #1e293b);
+    border: 2px solid #38bdf8;
+    box-shadow: -8px 8px 0 #0284c7, 0 18px 28px rgba(2, 132, 199, 0.55);
+  }
+  .iso-l2 {
+    top: 24px;
+    background: linear-gradient(135deg, #064e3b, #047857);
+    border: 2px solid #6ee7b7;
+    box-shadow: -7px 7px 0 #059669, 0 12px 22px rgba(16, 185, 129, 0.55);
+  }
+  .iso-l3 {
+    top: 6px;
+    background: linear-gradient(135deg, #38bdf8, #34d399);
+    border: 2px solid #ffffff;
+    box-shadow: -6px 6px 0 #0ea5e9, 0 0 24px rgba(110, 231, 183, 0.85);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .iso-core-dot {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 0 14px #ffffff;
+  }
+
+  /* 3D Tab Bar */
   .tab-bar-3d {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
-    gap: 8px; margin-bottom: 14px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
   }
   .tab-btn-3d {
-    background: linear-gradient(180deg, rgba(35, 52, 64, 0.94), rgba(16, 26, 34, 0.98));
-    border: 1px solid rgba(148, 163, 184, 0.24);
-    border-bottom: 4px solid #060b0f;
-    color: #cbd5e1; border-radius: 15px; padding: 10px 8px;
-    font-size: 12px; font-weight: 800; cursor: pointer; text-align: center;
-    box-shadow: 0 8px 16px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.12);
+    background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    color: #cbd5e1;
+    border-radius: 16px;
+    padding: 11px 10px;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    text-align: center;
+    box-shadow: 0 6px 0 #040811, 0 12px 20px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.16);
+    transition: all 0.14s ease;
   }
   .tab-btn-3d.active {
-    background: linear-gradient(180deg, #6ee7b7 0%, #34d399 58%, #10b981 100%);
-    color: #052e16; font-weight: 900; border-color: #a7f3d0; border-bottom: 4px solid #059669;
-    box-shadow: 0 0 20px rgba(52, 211, 153, 0.45), 0 8px 18px rgba(0,0,0,0.5);
+    background: linear-gradient(180deg, #6ee7b7 0%, #10b981 65%, #059669 100%);
+    color: #022c22;
+    font-weight: 900;
+    border-color: #d1fae5;
+    transform: translateY(-3px);
+    box-shadow: 0 8px 0 #064e3b, 0 16px 28px rgba(16, 185, 129, 0.5), inset 0 2px 0 rgba(255,255,255,0.8);
   }
 
   .tab-page { display: none; }
   .tab-page.active { display: block; }
 
-  .grid-stat-6 { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin-bottom: 13px; }
+  /* 3D Extruded Stat Cards */
+  .grid-stat-6 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 13px;
+    margin-bottom: 18px;
+  }
   .stat-3d {
-    background: linear-gradient(175deg, rgba(28, 48, 56, 0.95), rgba(10, 18, 22, 0.99));
-    border: 1px solid rgba(148, 163, 184, 0.2);
-    border-bottom: 4px solid #04090c;
-    border-radius: 17px; padding: 12px;
-    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  }
-  .stat-lbl { font-size: 11px; color: #94a3b8; font-weight: 700; }
-  .stat-v { font-size: 20px; font-weight: 900; color: #34d399; margin-top: 4px; }
-  .stat-v.gold { color: #facc15; }
-  .stat-v.sky { color: #38bdf8; }
-  .stat-v.rose { color: #fb7185; }
-  .stat-v.mint { color: #6ee7b7; }
-  .stat-sub { font-size: 10px; color: #64748b; margin-top: 2px; }
-
-  .panel-3d {
-    background: linear-gradient(175deg, rgba(26, 44, 52, 0.96) 0%, rgba(12, 21, 26, 0.99) 100%);
-    border: 1px solid rgba(148, 163, 184, 0.2);
-    border-bottom: 4px solid rgba(4, 9, 12, 0.95);
+    position: relative;
+    background: linear-gradient(155deg, rgba(30, 48, 72, 0.94) 0%, rgba(12, 21, 35, 0.98) 100%);
+    border: 1.5px solid rgba(148, 163, 184, 0.25);
     border-radius: 20px;
-    padding: 15px;
-    margin-bottom: 13px;
-    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    padding: 14px 13px;
+    box-shadow:
+      0 8px 0 #050a14,
+      0 16px 28px rgba(0, 0, 0, 0.65),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.18);
+    transition: transform 0.18s ease;
   }
-  .sec-title { font-size: 15px; font-weight: 800; color: #ffffff; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .stat-3d:hover { transform: translateY(-3px); }
+  .stat-3d.c-sky { border-color: rgba(56, 189, 248, 0.45); box-shadow: 0 8px 0 #082f49, 0 16px 28px rgba(2, 132, 199, 0.25), inset 0 1.5px 0 rgba(186, 230, 253, 0.3); }
+  .stat-3d.c-mint { border-color: rgba(52, 211, 153, 0.45); box-shadow: 0 8px 0 #064e3b, 0 16px 28px rgba(16, 185, 129, 0.25), inset 0 1.5px 0 rgba(167, 243, 208, 0.3); }
+  .stat-3d.c-gold { border-color: rgba(250, 204, 21, 0.45); box-shadow: 0 8px 0 #422006, 0 16px 28px rgba(234, 179, 8, 0.22), inset 0 1.5px 0 rgba(254, 240, 138, 0.3); }
 
-  .src-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px; margin-bottom: 12px; }
-  .src-box {
-    background: rgba(8, 15, 19, 0.92);
-    border: 1px solid rgba(52, 211, 153, 0.24);
-    border-bottom: 3px solid #04080b;
-    border-radius: 14px; padding: 10px; text-align: center;
+  .stat-lbl { font-size: 11px; color: #cbd5e1; font-weight: 800; }
+  .stat-v { font-size: 24px; font-weight: 900; color: #34d399; margin-top: 5px; text-shadow: 0 3px 10px rgba(52, 211, 153, 0.35); }
+  .stat-v.gold { color: #facc15; text-shadow: 0 3px 10px rgba(250, 204, 21, 0.35); }
+  .stat-v.sky { color: #38bdf8; text-shadow: 0 3px 10px rgba(56, 189, 248, 0.35); }
+  .stat-v.mint { color: #6ee7b7; }
+  .stat-sub { font-size: 10.5px; color: #94a3b8; margin-top: 4px; font-weight: 600; }
+
+  /* 3D Glass Panels */
+  .panel-3d {
+    background: linear-gradient(165deg, rgba(22, 37, 56, 0.94) 0%, rgba(10, 17, 29, 0.98) 100%);
+    border: 1.5px solid rgba(148, 163, 184, 0.22);
+    border-radius: 22px;
+    padding: 16px;
+    margin-bottom: 16px;
+    box-shadow:
+      0 10px 0 #040811,
+      0 20px 36px rgba(0, 0, 0, 0.68),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.14);
   }
-  .src-name { font-size: 11px; color: #94a3b8; font-weight: 800; text-transform: uppercase; }
-  .src-pts { font-size: 16px; font-weight: 900; color: #4ade80; margin-top: 3px; }
-  .src-today { font-size: 11px; color: #facc15; font-weight: 700; margin-top: 2px; }
+  .sec-title {
+    font-size: 15px;
+    font-weight: 900;
+    color: #ffffff;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* 3D Pillar Bar Chart for PTS Sources */
+  .chart-3d-wrap {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+    align-items: end;
+    background: radial-gradient(circle at 50% 100%, rgba(16, 185, 129, 0.16), rgba(6, 11, 20, 0.95) 75%);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 18px;
+    padding: 16px 10px 12px;
+    margin-bottom: 12px;
+    box-shadow: inset 0 4px 14px rgba(0, 0, 0, 0.75);
+  }
+  .bar-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .bar-track {
+    width: 100%;
+    max-width: 44px;
+    height: 110px;
+    background: rgba(15, 23, 42, 0.85);
+    border-radius: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    display: flex;
+    align-items: flex-end;
+    padding: 3px;
+    box-shadow: inset 0 3px 8px rgba(0,0,0,0.8);
+  }
+  .bar-fill-3d {
+    width: 100%;
+    min-height: 12%;
+    border-radius: 9px;
+    background: linear-gradient(180deg, #6ee7b7 0%, #10b981 55%, #047857 100%);
+    box-shadow: 0 0 16px rgba(52, 211, 153, 0.6), inset 0 2px 0 rgba(255,255,255,0.75);
+    transition: height 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .bar-fill-3d.b2 { background: linear-gradient(180deg, #7dd3fc 0%, #0284c7 60%, #0369a1 100%); box-shadow: 0 0 16px rgba(56, 189, 248, 0.6), inset 0 2px 0 rgba(255,255,255,0.75); }
+  .bar-fill-3d.b3 { background: linear-gradient(180deg, #fde047 0%, #eab308 60%, #a16207 100%); box-shadow: 0 0 16px rgba(250, 204, 21, 0.6), inset 0 2px 0 rgba(255,255,255,0.75); }
+  .bar-fill-3d.b4 { background: linear-gradient(180deg, #f9a8d4 0%, #db2777 60%, #9d174d 100%); box-shadow: 0 0 16px rgba(244, 114, 182, 0.6), inset 0 2px 0 rgba(255,255,255,0.75); }
+  .bar-fill-3d.b5 { background: linear-gradient(180deg, #c4b5fd 0%, #7c3aed 60%, #5b21b6 100%); box-shadow: 0 0 16px rgba(167, 139, 250, 0.6), inset 0 2px 0 rgba(255,255,255,0.75); }
+
+  .bar-lbl { font-size: 11px; font-weight: 800; color: #e2e8f0; margin-top: 7px; }
+  .bar-tot { font-size: 13px; font-weight: 900; color: #4ade80; margin-top: 2px; }
+  .bar-tdy { font-size: 10px; font-weight: 800; color: #facc15; margin-top: 1px; }
 
   input, select {
-    width: 100%; background: rgba(7, 13, 17, 0.95); border: 1px solid rgba(148, 163, 184, 0.24);
-    color: #fff; border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-bottom: 9px;
-    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6);
+    width: 100%;
+    background: rgba(6, 11, 20, 0.95);
+    border: 1.5px solid rgba(56, 189, 248, 0.28);
+    color: #fff;
+    border-radius: 13px;
+    padding: 11px 13px;
+    font-size: 13px;
+    margin-bottom: 10px;
+    box-shadow: inset 0 3px 7px rgba(0, 0, 0, 0.75);
   }
 
   .item-row {
-    background: rgba(8, 15, 19, 0.92);
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    border-radius: 14px; padding: 10px 12px; margin-bottom: 8px;
-    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.94), rgba(8, 13, 24, 0.98));
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-bottom: 3px solid #030712;
+    border-radius: 15px;
+    padding: 11px 13px;
+    margin-bottom: 9px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    box-shadow: 0 6px 14px rgba(0,0,0,0.45);
   }
   .pill-on {
-    display: inline-block; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 99px;
-    background: rgba(16, 185, 129, 0.2); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.45);
+    display: inline-block; font-size: 10px; font-weight: 900; padding: 3px 9px; border-radius: 99px;
+    background: rgba(16, 185, 129, 0.22); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.5);
+    box-shadow: 0 0 12px rgba(16, 185, 129, 0.35);
   }
   .pill-off {
-    display: inline-block; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 99px;
+    display: inline-block; font-size: 10px; font-weight: 800; padding: 3px 9px; border-radius: 99px;
     background: rgba(100, 116, 139, 0.2); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3);
   }
-  .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 13px; }
-  .scroll-box { max-height: 330px; overflow-y: auto; padding-right: 2px; }
+  .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 15px; }
+  .scroll-box { max-height: 340px; overflow-y: auto; padding-right: 3px; }
   .toast-3d {
     position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 99;
-    background: #102a31; border: 1.5px solid #34d399; color: #ecfdf5;
-    padding: 10px 18px; border-radius: 14px; font-size: 13px; font-weight: 800;
-    display: none; box-shadow: 0 12px 26px rgba(0,0,0,0.65);
+    background: #0f293a; border: 1.5px solid #38bdf8; color: #f0f9ff;
+    padding: 11px 20px; border-radius: 15px; font-size: 13px; font-weight: 900;
+    display: none; box-shadow: 0 14px 30px rgba(0,0,0,0.75);
   }
 </style>
 </head>
@@ -3689,104 +3855,121 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
 <div class="toast-3d" id="adm-toast"></div>
 
 <div class="wrap">
+  <!-- 3D ISOMETRIC HERO HEADER -->
   <div class="hero-3d">
-    <div class="hero-top">
-      <div>
-        <div class="hero-title-3d">TapMint — 3D Live Admin Panel & নোট খাতা</div>
-        <div class="hero-sub-3d">রিয়েল-টাইম সদস্য পরিসংখ্যান • আজকের ও সর্বমোট PTS আয় • সম্পূর্ণ 3D সাইট কন্ট্রোল</div>
+    <div class="hero-flex">
+      <div style="flex:1;min-width:230px;">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+          <span class="pill-on" id="live-sync-badge">● 3D Holographic Live Engine</span>
+          <span style="font-size:11px;color:#38bdf8;font-weight:800;">REAL-TIME TELEMETRY</span>
+        </div>
+        <div class="hero-title-3d">TapMint 3D Command Center & নোট খাতা</div>
+        <div class="hero-sub-3d">লাইভ ইউজার ট্র্যাকার • আজকের ও সর্বমোট PTS চার্ট • 3D সাইট কন্ট্রোল ও নোট খাতা</div>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <span class="pill-on" id="live-sync-badge">● Live Sync Ready</span>
+
+      <!-- 3D Floating Isometric Server Tower -->
+      <div class="iso-stage" title="3D Live Server Core">
+        <div class="iso-layer iso-l1"></div>
+        <div class="iso-layer iso-l2"></div>
+        <div class="iso-layer iso-l3"><div class="iso-core-dot"></div></div>
       </div>
     </div>
 
-    <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
       <input type="password" id="adm-key" placeholder="Enter TAPMINT_ADMIN_KEY (e.g. TAPMINT_ADMIN_99)" style="margin-bottom:0;flex:1;min-width:210px;" />
-      <button class="btn-3d btn-g" onclick="loadPanel(true)">🔓 Unlock & Live Sync</button>
-      <button class="btn-3d btn-b" onclick="loadPanel(false)">🔄 Refresh Now</button>
+      <button class="btn-3d btn-g" onclick="loadPanel(true)">🔓 Unlock 3D Panel</button>
+      <button class="btn-3d btn-b" onclick="loadPanel(false)">🔄 Live Sync</button>
     </div>
   </div>
 
+  <!-- 6 EXTRUDED 3D METRIC CARDS -->
   <div class="grid-stat-6">
-    <div class="stat-3d">
-      <div class="stat-lbl">মোট ইউজার (Total Users)</div>
+    <div class="stat-3d c-sky">
+      <div class="stat-lbl">👥 মোট ইউজার (Total)</div>
       <div class="stat-v sky" id="st-total-u">0</div>
       <div class="stat-sub" id="st-off-sub">Offline: 0</div>
     </div>
-    <div class="stat-3d">
-      <div class="stat-lbl">অ্যাক্টিভ ইউজার (15m)</div>
+    <div class="stat-3d c-mint">
+      <div class="stat-lbl">🟢 অ্যাক্টিভ ইউজার (15m)</div>
       <div class="stat-v" id="st-act-u">0</div>
       <div class="stat-sub">এখন লাইভ সক্রিয়</div>
     </div>
-    <div class="stat-3d">
-      <div class="stat-lbl">আজকে নতুন ইউজার</div>
-      <div class="stat-v mint" id="st-today-u">0</div>
+    <div class="stat-3d c-mint">
+      <div class="stat-lbl">✨ আজকে নতুন ইউজার</div>
+      <div class="stat-v mint" id="st-today-u">+0</div>
       <div class="stat-sub">আজকের নতুন জয়েন</div>
     </div>
-    <div class="stat-3d">
-      <div class="stat-lbl">সাইটের মোট PTS আয়</div>
+    <div class="stat-3d c-gold">
+      <div class="stat-lbl">🏆 সাইটের মোট PTS আয়</div>
       <div class="stat-v gold" id="st-earned-pts">0</div>
       <div class="stat-sub" id="st-circ-sub">Circulating: 0 PTS</div>
     </div>
-    <div class="stat-3d">
-      <div class="stat-lbl">আজকের (দৈনিক) PTS আয়</div>
+    <div class="stat-3d c-mint">
+      <div class="stat-lbl">⚡ আজকের (দৈনিক) PTS</div>
       <div class="stat-v" id="st-today-pts">0</div>
       <div class="stat-sub">আজ সব ইউজারের আয়</div>
     </div>
-    <div class="stat-3d">
-      <div class="stat-lbl">নোট খাতা রিজার্ভ PTS</div>
+    <div class="stat-3d c-gold">
+      <div class="stat-lbl">📒 নোট খাতা রিজার্ভ</div>
       <div class="stat-v gold" id="st-res">0</div>
       <div class="stat-sub" id="st-tier3-sub">Tier3 Units: 0</div>
     </div>
   </div>
 
+  <!-- 3D NAVIGATION TABS -->
   <div class="tab-bar-3d">
-    <button class="tab-btn-3d active" id="tb-overview" onclick="switchAdminTab('overview')">📊 Overview & PTS</button>
+    <button class="tab-btn-3d active" id="tb-overview" onclick="switchAdminTab('overview')">📊 3D Analytics & PTS</button>
     <button class="tab-btn-3d" id="tb-users" onclick="switchAdminTab('users')">👥 Users & Wallets</button>
     <button class="tab-btn-3d" id="tb-withdraw" onclick="switchAdminTab('withdraw')">💸 Withdrawals</button>
     <button class="tab-btn-3d" id="tb-khata" onclick="switchAdminTab('khata')">📒 নোট খাতা</button>
     <button class="tab-btn-3d" id="tb-control" onclick="switchAdminTab('control')">🎛 Site Control</button>
   </div>
 
-  <!-- TAB 1: OVERVIEW & SOURCE PTS -->
+  <!-- TAB 1: 3D ANALYTICS & SOURCE PTS -->
   <section class="tab-page active" id="tp-overview">
     <div class="panel-3d">
       <div class="sec-title">
-        <span>সোর্স অনুযায়ী মোট PTS ও আজকের (দৈনিক) PTS আয়</span>
+        <span>📊 3D সোর্স অনুযায়ী মোট PTS ও আজকের (দৈনিক) PTS চার্ট</span>
         <span style="font-size:11px;color:#facc15;">সবুজ = সর্বমোট PTS • হলুদ = আজকের PTS</span>
       </div>
-      <div class="src-grid">
-        <div class="src-box">
-          <div class="src-name">Tasks</div>
-          <div class="src-pts" id="src-task">0</div>
-          <div class="src-today" id="tsrc-task">Today: 0</div>
+
+      <div class="chart-3d-wrap">
+        <div class="bar-col">
+          <div class="bar-track"><div class="bar-fill-3d" id="bar-task" style="height:20%;"></div></div>
+          <div class="bar-lbl">Tasks</div>
+          <div class="bar-tot" id="src-task">0</div>
+          <div class="bar-tdy" id="tsrc-task">Today: 0</div>
         </div>
-        <div class="src-box">
-          <div class="src-name">Games</div>
-          <div class="src-pts" id="src-game">0</div>
-          <div class="src-today" id="tsrc-game">Today: 0</div>
+        <div class="bar-col">
+          <div class="bar-track"><div class="bar-fill-3d b2" id="bar-game" style="height:20%;"></div></div>
+          <div class="bar-lbl">Games</div>
+          <div class="bar-tot" id="src-game">0</div>
+          <div class="bar-tdy" id="tsrc-game">Today: 0</div>
         </div>
-        <div class="src-box">
-          <div class="src-name">Mining</div>
-          <div class="src-pts" id="src-mining">0</div>
-          <div class="src-today" id="tsrc-mining">Today: 0</div>
+        <div class="bar-col">
+          <div class="bar-track"><div class="bar-fill-3d b3" id="bar-mining" style="height:20%;"></div></div>
+          <div class="bar-lbl">Mining</div>
+          <div class="bar-tot" id="src-mining">0</div>
+          <div class="bar-tdy" id="tsrc-mining">Today: 0</div>
         </div>
-        <div class="src-box">
-          <div class="src-name">Spin</div>
-          <div class="src-pts" id="src-spin">0</div>
-          <div class="src-today" id="tsrc-spin">Today: 0</div>
+        <div class="bar-col">
+          <div class="bar-track"><div class="bar-fill-3d b4" id="bar-spin" style="height:20%;"></div></div>
+          <div class="bar-lbl">Spin</div>
+          <div class="bar-tot" id="src-spin">0</div>
+          <div class="bar-tdy" id="tsrc-spin">Today: 0</div>
         </div>
-        <div class="src-box">
-          <div class="src-name">Refer</div>
-          <div class="src-pts" id="src-refer">0</div>
-          <div class="src-today" id="tsrc-refer">Today: 0</div>
+        <div class="bar-col">
+          <div class="bar-track"><div class="bar-fill-3d b5" id="bar-refer" style="height:20%;"></div></div>
+          <div class="bar-lbl">Refer</div>
+          <div class="bar-tot" id="src-refer">0</div>
+          <div class="bar-tdy" id="tsrc-refer">Today: 0</div>
         </div>
       </div>
     </div>
 
     <div class="panel-3d">
-      <div class="sec-title"><span>Master / Affiliate Referral Link</span></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <div class="sec-title"><span>🔗 Master / Affiliate Referral Link</span></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
         <input type="text" id="master-ref-link" readonly style="margin-bottom:0;flex:1;min-width:220px;" placeholder="Unlock panel to view Master Affiliate Link" />
         <button class="btn-3d btn-b" onclick="copyMasterRef()">📋 Copy Master Link</button>
       </div>
@@ -3794,7 +3977,7 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
     </div>
 
     <div class="panel-3d">
-      <div class="sec-title"><span>Live Earning Feed (সাম্প্রতিক লাইভ PTS আয়)</span></div>
+      <div class="sec-title"><span>⚡ Live Earning Feed (সাম্প্রতিক লাইভ PTS আয়)</span></div>
       <div class="scroll-box" id="live-earn-list">
         <div style="font-size:12px;color:#94a3b8;">অ্যাডমিন কি দিয়ে আনলক করলে লাইভ আর্নিং দেখা যাবে।</div>
       </div>
@@ -3805,14 +3988,14 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
   <section class="tab-page" id="tp-users">
     <div class="two-col">
       <div class="panel-3d">
-        <div class="sec-title"><span>Most Hardworking Users (Top Earners)</span></div>
+        <div class="sec-title"><span>🏅 Most Hardworking Users (Top Earners)</span></div>
         <div class="scroll-box" id="top-users-list">
           <div style="font-size:12px;color:#94a3b8;">কোনো ইউজার ডেটা লোড হয়নি।</div>
         </div>
       </div>
 
       <div class="panel-3d">
-        <div class="sec-title"><span>Saved & Verified User Wallets</span></div>
+        <div class="sec-title"><span>👛 Saved & Verified User Wallets</span></div>
         <div class="scroll-box" id="saved-wallets-list">
           <div style="font-size:12px;color:#94a3b8;">কোনো সেভ করা ওয়ালেট লোড হয়নি।</div>
         </div>
@@ -3823,7 +4006,7 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
   <!-- TAB 3: WITHDRAWALS -->
   <section class="tab-page" id="tp-withdraw">
     <div class="panel-3d">
-      <div class="sec-title"><span>Pending Withdrawals</span></div>
+      <div class="sec-title"><span>💸 Pending Withdrawals</span></div>
       <div class="scroll-box" id="w-list">
         <div style="font-size:13px;color:#94a3b8;">কোনো পেন্ডিং উইথড্র নেই</div>
       </div>
@@ -3834,7 +4017,7 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
   <section class="tab-page" id="tp-khata">
     <div class="two-col">
       <div class="panel-3d">
-        <div class="sec-title"><span>নোট খাতা (Manual Entry)</span></div>
+        <div class="sec-title"><span>📒 নোট খাতা (Manual Entry)</span></div>
         <select id="nk-type">
           <option value="tier3_ad_inflow">Tier 3 Ad Inflow</option>
           <option value="withdraw_fee_inflow">Withdraw Fee Inflow</option>
@@ -3848,7 +4031,7 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
       </div>
 
       <div class="panel-3d">
-        <div class="sec-title"><span>নোট খাতা লেজার লগ</span></div>
+        <div class="sec-title"><span>📜 নোট খাতা লেজার লগ</span></div>
         <div class="scroll-box" id="nk-list"></div>
       </div>
     </div>
@@ -3858,7 +4041,7 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
   <section class="tab-page" id="tp-control">
     <div class="two-col">
       <div class="panel-3d">
-        <div class="sec-title"><span>Full Site Control & Reward Settings</span></div>
+        <div class="sec-title"><span>🎛 Full Site Control & Reward Settings</span></div>
         <label style="font-size:11px;color:#94a3b8;">Maintenance Mode</label>
         <select id="sc-maint">
           <option value="0">Normal Live (0)</option>
@@ -3888,10 +4071,10 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
       </div>
 
       <div class="panel-3d">
-        <div class="sec-title"><span>Manual User PTS Adjust</span></div>
+        <div class="sec-title"><span>⚡ Manual User PTS Adjust</span></div>
         <input type="text" id="ub-uid" placeholder="user_id or tg_12345" />
         <input type="number" id="ub-delta" placeholder="+100 or -50" />
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
           <button class="btn-3d btn-g" onclick="quickDelta(50)">+50 PTS</button>
           <button class="btn-3d btn-y" onclick="quickDelta(-50)">-50 PTS</button>
         </div>
@@ -3944,7 +4127,7 @@ async function loadPanel(showAlertOnFail = false) {
     return;
   }
   PANEL_UNLOCKED = true;
-  document.getElementById("live-sync-badge").textContent = "● Live Sync Active (5s)";
+  document.getElementById("live-sync-badge").textContent = "● 3D Live Sync Active (5s)";
 
   const totalU = Number(r.total_users || 0);
   const actU = Number(r.active_users || 0);
@@ -3965,20 +4148,27 @@ async function loadPanel(showAlertOnFail = false) {
 
   const st = r.source_totals || {};
   const tst = r.today_source_totals || {};
-  document.getElementById("src-task").textContent = Number(st.task || 0).toLocaleString();
-  document.getElementById("tsrc-task").textContent = "Today: " + Number(tst.task || 0).toLocaleString();
+  const vals = [
+    Number(st.task || 0),
+    Number(st.game || 0),
+    Number(st.mining || 0),
+    Number(st.spin || 0),
+    Number(st.refer || 0),
+  ];
+  const maxVal = Math.max(10, ...vals);
 
-  document.getElementById("src-game").textContent = Number(st.game || 0).toLocaleString();
-  document.getElementById("tsrc-game").textContent = "Today: " + Number(tst.game || 0).toLocaleString();
+  const setBar = (barId, totId, tdyId, totV, tdyV) => {
+    const pct = Math.max(12, Math.min(100, Math.round((totV / maxVal) * 100)));
+    document.getElementById(barId).style.height = pct + "%";
+    document.getElementById(totId).textContent = totV.toLocaleString();
+    document.getElementById(tdyId).textContent = "Today: " + tdyV.toLocaleString();
+  };
 
-  document.getElementById("src-mining").textContent = Number(st.mining || 0).toLocaleString();
-  document.getElementById("tsrc-mining").textContent = "Today: " + Number(tst.mining || 0).toLocaleString();
-
-  document.getElementById("src-spin").textContent = Number(st.spin || 0).toLocaleString();
-  document.getElementById("tsrc-spin").textContent = "Today: " + Number(tst.spin || 0).toLocaleString();
-
-  document.getElementById("src-refer").textContent = Number(st.refer || 0).toLocaleString();
-  document.getElementById("tsrc-refer").textContent = "Today: " + Number(tst.refer || 0).toLocaleString();
+  setBar("bar-task", "src-task", "tsrc-task", Number(st.task || 0), Number(tst.task || 0));
+  setBar("bar-game", "src-game", "tsrc-game", Number(st.game || 0), Number(tst.game || 0));
+  setBar("bar-mining", "src-mining", "tsrc-mining", Number(st.mining || 0), Number(tst.mining || 0));
+  setBar("bar-spin", "src-spin", "tsrc-spin", Number(st.spin || 0), Number(tst.spin || 0));
+  setBar("bar-refer", "src-refer", "tsrc-refer", Number(st.refer || 0), Number(tst.refer || 0));
 
   const leBox = document.getElementById("live-earn-list");
   leBox.innerHTML = "";
@@ -4046,54 +4236,54 @@ async function loadPanel(showAlertOnFail = false) {
   if (r.master_affiliate) {
     document.getElementById("master-ref-link").value = r.master_affiliate.link || "";
     document.getElementById("master-ref-meta").textContent =
-      `Master Code: ${r.master_affiliate.code} • Master Affiliate Users: ${r.master_affiliate.users_count}`;
+      `Master Code: ${r.master_affiliate.code} • Joined via Master Affiliate: ${r.master_affiliate.users_count}`;
   }
 
-  if (r.site_settings) {
+  if (r.site_settings && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "SELECT") {
     document.getElementById("sc-maint").value = String(r.site_settings.maintenance_mode ?? 0);
     document.getElementById("sc-newu").value = String(r.site_settings.allow_new_users ?? 1);
     document.getElementById("sc-tpts").value = String(r.site_settings.task_reward_pts ?? 1);
     document.getElementById("sc-gpts").value = String(r.site_settings.game_reward_pts ?? 2);
     document.getElementById("sc-rpts").value = String(r.site_settings.referral_bonus_pts ?? 25);
-    document.getElementById("sc-ann").value = r.site_settings.announcement_text || "";
+    document.getElementById("sc-ann").value = String(r.site_settings.announcement_text ?? "");
   }
 
   const wl = document.getElementById("w-list");
   wl.innerHTML = "";
   if (!r.pending_withdrawals.length) {
     wl.innerHTML = `<div style="font-size:13px;color:#94a3b8;">কোনো পেন্ডিং উইথড্র নেই</div>`;
-  } else {
-    for (const w of r.pending_withdrawals) {
-      const tgInfo = `${w.telegram_username ? `@${w.telegram_username}` : ""} ${w.telegram_id ? `(TG:${w.telegram_id})` : ""}`.trim();
-      const div = document.createElement("div");
-      div.className = "item-row";
-      div.innerHTML = `
-        <div>
-          <strong>#${w.id}</strong> • ${w.user_id} ${tgInfo ? `<span style="color:#38bdf8;font-size:11px;">${tgInfo}</span>` : ""} • ${w.method} (${w.account_target})<br/>
-          <span style="font-size:12px;color:#94a3b8;">Req: ${w.requested_pts} | Fee: ${w.fee_pts} | Net: ${w.net_pts}</span>
-        </div>
-        <div style="display:flex;gap:8px;">
-          <button class="btn-3d btn-g" onclick="reviewW(${w.id}, 'approve')">Approve</button>
-          <button class="btn-3d btn-r" onclick="reviewW(${w.id}, 'reject')">Reject</button>
-        </div>
-      `;
-      wl.appendChild(div);
-    }
+  }
+  for (const w of r.pending_withdrawals) {
+    const tgInfo = w.telegram_id ? ` • TG ID: ${w.telegram_id}` : "";
+    const tgUser = w.telegram_username ? ` (@${w.telegram_username})` : "";
+    const d = document.createElement("div");
+    d.className = "item-row";
+    d.innerHTML = `
+      <div>
+        <strong>#${w.id} • ${w.user_id}${tgInfo}${tgUser} (${w.method})</strong><br/>
+        <span style="font-size:12px;color:#cbd5e1;">Target: ${w.account_target} • Req: ${w.requested_pts} PTS • Fee: ${w.fee_pts} • Net: ${w.net_pts} PTS</span>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn-3d btn-g" onclick="revW(${w.id},'approve')">Approve</button>
+        <button class="btn-3d btn-r" onclick="revW(${w.id},'reject')">Reject</button>
+      </div>
+    `;
+    wl.appendChild(d);
   }
 
-  const kl = document.getElementById("nk-list");
-  kl.innerHTML = "";
-  for (const row of r.note_khata) {
-    const div = document.createElement("div");
-    div.className = "item-row";
-    div.innerHTML = `
+  const nkl = document.getElementById("nk-list");
+  nkl.innerHTML = "";
+  for (const n of r.note_khata) {
+    const d = document.createElement("div");
+    d.className = "item-row";
+    d.innerHTML = `
       <div>
-        <strong>[${row.entry_type}]</strong> ${row.ref_id} • ${row.note_text}<br/>
-        <span style="font-size:12px;color:#94a3b8;">Net: ${row.net_pts} | Reserve After: ${row.reserve_balance_pts}</span>
+        <strong>[${n.entry_type}] ${n.note_text}</strong><br/>
+        <span style="font-size:12px;color:#cbd5e1;">Ref: ${n.ref_id} • Gross: ${n.gross_pts} • Fee: ${n.fee_pts} • Net: ${n.net_pts}</span>
       </div>
-      <div style="font-size:11px;color:#64748b;">${row.created_at}</div>
+      <div style="font-size:13px;font-weight:800;color:#facc15;">Res: ${n.reserve_balance_pts} PTS</div>
     `;
-    kl.appendChild(div);
+    nkl.appendChild(d);
   }
 }
 
@@ -4102,82 +4292,77 @@ function copyMasterRef() {
   if (!inp.value) return admToast("আগে প্যানেল আনলক করুন");
   inp.select();
   navigator.clipboard?.writeText(inp.value);
-  admToast("Master Affiliate Link কপি হয়েছে");
+  admToast("Master Affiliate Link Copied!");
 }
 
 async function saveSiteControl() {
-  const payload = {
-    maintenance_mode: parseInt(document.getElementById("sc-maint").value, 10),
-    allow_new_users: parseInt(document.getElementById("sc-newu").value, 10),
-    task_reward_pts: parseInt(document.getElementById("sc-tpts").value || "1", 10),
-    game_reward_pts: parseInt(document.getElementById("sc-gpts").value || "2", 10),
-    referral_bonus_pts: parseInt(document.getElementById("sc-rpts").value || "25", 10),
-    announcement_text: document.getElementById("sc-ann").value.trim()
-  };
   const r = await fetch("/api/admin/site-control", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Admin-Key": getKey() },
-    body: JSON.stringify(payload)
+    body: JSON.stringify({
+      maintenance_mode: Number(document.getElementById("sc-maint").value),
+      allow_new_users: Number(document.getElementById("sc-newu").value),
+      task_reward_pts: Number(document.getElementById("sc-tpts").value),
+      game_reward_pts: Number(document.getElementById("sc-gpts").value),
+      referral_bonus_pts: Number(document.getElementById("sc-rpts").value),
+      announcement_text: document.getElementById("sc-ann").value.trim(),
+    }),
   }).then(x => x.json());
   if (r.ok) {
-    admToast("Site Control সেভ হয়েছে");
+    admToast("Site control updated!");
     loadPanel(false);
   } else {
-    admToast(r.error || "Failed");
+    admToast(r.error || "Update failed");
   }
 }
 
 async function adjustUserPts() {
-  const payload = {
-    user_id: document.getElementById("ub-uid").value.trim(),
-    delta_pts: parseInt(document.getElementById("ub-delta").value || "0", 10)
-  };
+  const uid = document.getElementById("ub-uid").value.trim();
+  const delta = Number(document.getElementById("ub-delta").value || 0);
   const r = await fetch("/api/admin/user-balance", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Admin-Key": getKey() },
-    body: JSON.stringify(payload)
+    body: JSON.stringify({ user_id: uid, delta_pts: delta }),
   }).then(x => x.json());
   if (r.ok) {
-    admToast(`Updated ${r.user_id} balance -> ${r.new_balance} PTS`);
+    admToast(`User ${r.user_id} new balance: ${r.new_balance} PTS`);
     loadPanel(false);
   } else {
-    admToast(r.error || "Failed");
+    admToast(r.error || "Adjust failed");
   }
 }
 
-async function reviewW(wid, decision) {
+async function revW(id, decision) {
   const r = await fetch("/api/admin/withdraw/review", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Admin-Key": getKey() },
-    body: JSON.stringify({ withdraw_id: wid, decision })
+    body: JSON.stringify({ withdraw_id: id, decision }),
   }).then(x => x.json());
   if (r.ok) {
-    admToast(`Withdraw #${wid} ${decision}`);
+    admToast(`Withdraw #${id} ${decision}d!`);
     loadPanel(false);
   } else {
-    admToast(r.error || "Failed");
+    admToast(r.error || "Error");
   }
 }
 
 async function addKhata() {
-  const payload = {
-    entry_type: document.getElementById("nk-type").value,
-    gross_pts: parseInt(document.getElementById("nk-gross").value || "0", 10),
-    fee_pts: parseInt(document.getElementById("nk-fee").value || "0", 10),
-    net_pts: parseInt(document.getElementById("nk-net").value || "0", 10),
-    note_text: document.getElementById("nk-note").value.trim() || "নোট খাতা এন্ট্রি"
-  };
   const r = await fetch("/api/admin/note-khata/add", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Admin-Key": getKey() },
-    body: JSON.stringify(payload)
+    body: JSON.stringify({
+      entry_type: document.getElementById("nk-type").value,
+      gross_pts: Number(document.getElementById("nk-gross").value || 0),
+      fee_pts: Number(document.getElementById("nk-fee").value || 0),
+      net_pts: Number(document.getElementById("nk-net").value || 0),
+      note_text: document.getElementById("nk-note").value || "নোট খাতা এন্ট্রি",
+    }),
   }).then(x => x.json());
   if (r.ok) {
-    document.getElementById("nk-note").value = "";
-    admToast("নোট খাতায় সেভ হয়েছে");
+    admToast("নোট খাতা আপডেট হয়েছে");
     loadPanel(false);
   } else {
-    admToast(r.error || "Failed");
+    admToast(r.error || "Error");
   }
 }
 
@@ -4197,13 +4382,11 @@ def index():
 
 
 @app.route("/admin")
-def admin_page():
+def admin_panel():
     return ADMIN_3D_HTML
 
 
 init_db()
 
-
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "10000"))
-    app.run(host="0.0.0.0", port=port, debug=False)
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), debug=False)
