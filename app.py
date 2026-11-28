@@ -4413,112 +4413,124 @@ function setLiveFilter(cat, btnEl) {
   LIVE_FILTER = cat;
   document.querySelectorAll("#live-filter-bar .f-chip").forEach(c => c.classList.remove("active"));
   if (btnEl) btnEl.classList.add("active");
-  renderLiveFeed(LAST_LIVE_FEED);
+  renderLiveFeed();
 }
 
-function renderLiveFeed(items) {
-  const feedBox = document.getElementById("live-feed-box");
-  const filtered = (items || []).filter(item => LIVE_FILTER === "all" || item.category === LIVE_FILTER);
-  if (!filtered.length) {
-    feedBox.innerHTML = `<div class="m-card-foot">এই ক্যাটাগরিতে কোনো লাইভ আর্নিং লগ পাওয়া যায়নি।</div>`;
+function renderLiveFeed() {
+  const box = document.getElementById("live-feed-box");
+  if (!box) return;
+  const rows = LIVE_FILTER === "all"
+    ? LAST_LIVE_FEED
+    : LAST_LIVE_FEED.filter(x => x.category === LIVE_FILTER);
+
+  if (!rows.length) {
+    box.innerHTML = `<div class="m-card-foot">এই ফিল্টারে কোনো লাইভ এন্ট্রি নেই।</div>`;
     return;
   }
-  feedBox.innerHTML = filtered.map(item => {
-    const deltaVal = parseInt(item.pts_delta || 0, 10);
-    const sign = deltaVal >= 0 ? "+" : "";
-    const clr = deltaVal >= 0 ? "#4ade80" : "#f87171";
-    const tStr = (item.created_at || "").replace("T", " ").slice(0, 19);
+
+  box.innerHTML = rows.map(r => {
+    const sign = r.pts_delta >= 0 ? "+" : "";
+    const color = r.pts_delta >= 0 ? "#4ade80" : "#f87171";
+    const tStr = (r.created_at || "").replace("T", " ").slice(11, 19);
     return `
       <div class="list-row">
         <div>
-          <div style="font-size:12.5px;font-weight:800;color:#ffffff;">${item.username} <span style="color:#94a3b8;font-weight:600;">(${item.user_id})</span></div>
-          <div style="font-size:11px;color:#38bdf8;font-weight:700;margin-top:2px;">[${item.category.toUpperCase()}] ${item.source_type}</div>
-          <div style="font-size:10.5px;color:#64748b;margin-top:1px;">${tStr}</div>
+          <div style="font-size:13px;font-weight:800;color:#ffffff;">${r.username} <span style="font-size:11px;color:#64748b;">(${r.user_id})</span></div>
+          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Source: <strong style="color:#38bdf8;">${r.source_type}</strong> • ${tStr}</div>
         </div>
-        <div style="font-size:14px;font-weight:900;color:${clr};">${sign}${deltaVal.toLocaleString()} PTS</div>
+        <div style="font-size:14px;font-weight:900;color:${color};">${sign}${r.pts_delta} PTS</div>
       </div>
     `;
   }).join("");
 }
 
-function renderPanel(d) {
-  const st = d.site_settings || {};
-  const isMaint = parseInt(st.maintenance_mode || 0, 10) === 1;
-  document.getElementById("dot-site").classList.toggle("paused", isMaint);
-  document.getElementById("txt-site-status").textContent = isMaint ? "Site: Maintenance" : "Site: Live";
+function renderOverviewData(d) {
+  const totalU = parseInt(d.total_users || 0, 10);
+  const activeU = parseInt(d.active_users || 0, 10);
+  const offlineU = parseInt(d.offline_users || 0, 10);
+  const todayU = parseInt(d.today_new_users || 0, 10);
+  const sitePts = parseInt(d.total_earned_pts_all || 0, 10);
+  const todayPts = parseInt(d.today_earned_pts_all || 0, 10);
+  const circPts = parseInt(d.total_circulating_pts || 0, 10);
 
-  document.getElementById("ov-total-users").textContent = (d.total_users || 0).toLocaleString();
-  document.getElementById("ov-offline-pill").textContent = `Offline: ${(d.offline_users || 0).toLocaleString()}`;
-  document.getElementById("ov-active-users").textContent = (d.active_users || 0).toLocaleString();
-
-  const todayNew = d.today_new_users || 0;
-  document.getElementById("ov-today-users").textContent = todayNew.toLocaleString();
-  document.getElementById("ov-today-pill").textContent = `+${todayNew.toLocaleString()} আজকে জয়েন`;
-
-  const sitePts = d.total_earned_pts_all || 0;
-  const circPts = d.total_circulating_pts || 0;
+  document.getElementById("ov-total-users").textContent = totalU.toLocaleString();
+  document.getElementById("ov-offline-pill").textContent = `Offline: ${offlineU.toLocaleString()}`;
+  document.getElementById("ov-active-users").textContent = activeU.toLocaleString();
+  document.getElementById("ov-today-users").textContent = todayU.toLocaleString();
+  document.getElementById("ov-today-pill").textContent = `+${todayU.toLocaleString()} আজকে জয়েন`;
   document.getElementById("ov-site-pts").textContent = sitePts.toLocaleString();
   document.getElementById("ov-circ-pill").textContent = `Circulating: ${circPts.toLocaleString()}`;
-
-  const todayPts = d.today_earned_pts_all || 0;
   document.getElementById("ov-today-pts").textContent = todayPts.toLocaleString();
 
-  const src = d.source_totals || {};
-  const tsrc = d.today_source_totals || {};
+  const st = d.source_totals || {};
+  const tt = d.today_source_totals || {};
   ["task", "game", "mining", "spin", "refer"].forEach(k => {
     const sEl = document.getElementById("s-" + k);
     const tEl = document.getElementById("t-" + k);
-    if (sEl) sEl.textContent = (src[k] || 0).toLocaleString();
-    if (tEl) tEl.textContent = `+${(tsrc[k] || 0).toLocaleString()}`;
+    if (sEl) sEl.textContent = parseInt(st[k] || 0, 10).toLocaleString();
+    if (tEl) tEl.textContent = `+${parseInt(tt[k] || 0, 10).toLocaleString()}`;
   });
+
+  const ss = d.site_settings || {};
+  const isMaint = parseInt(ss.maintenance_mode || 0, 10) === 1;
+  document.getElementById("dot-site").classList.toggle("paused", isMaint);
+  document.getElementById("txt-site-status").textContent = isMaint ? "Site: Maintenance" : "Site: Live";
+  document.getElementById("sc-maint").value = String(parseInt(ss.maintenance_mode || 0, 10));
+  document.getElementById("sc-newu").value = String(parseInt(ss.allow_new_users ?? 1, 10));
+  document.getElementById("sc-tpts").value = ss.task_reward_pts ?? 1;
+  document.getElementById("sc-gpts").value = ss.game_reward_pts ?? 2;
+  document.getElementById("sc-rpts").value = ss.referral_bonus_pts ?? 25;
+  document.getElementById("sc-ann").value = ss.announcement_text || "";
+
+  const ma = d.master_affiliate || {};
+  document.getElementById("master-link-inp").value = ma.link || "";
+  document.getElementById("master-link-meta").textContent = `Master Code: ${ma.code || "ref_tapmint99bot"} • Joined via Master Link: ${ma.users_count || 0}`;
 
   const topBox = document.getElementById("top-users-box");
   const hUsers = d.hardworking_users || [];
   if (!hUsers.length) {
-    topBox.innerHTML = `<div class="m-card-foot">এখনো কোনো ইউজার নেই।</div>`;
+    topBox.innerHTML = `<div class="m-card-foot">কোনো ইউজার নেই।</div>`;
   } else {
-    topBox.innerHTML = hUsers.map((u, idx) => {
-      const bd = u.breakdown || {};
-      const tgInfo = u.telegram_id ? ` • TG:${u.telegram_id}` : "";
+    topBox.innerHTML = hUsers.map((u, i) => {
+      const b = u.breakdown || {};
+      const stDot = u.is_online ? `<span style="color:#4ade80;">● Online</span>` : `<span style="color:#64748b;">● Offline</span>`;
+      const tgInfo = u.telegram_id ? ` • TG: ${u.telegram_username ? ("@" + u.telegram_username + " / ") : ""}${u.telegram_id}` : "";
       return `
         <div class="list-row">
-          <div style="flex:1;min-width:190px;">
-            <div style="font-size:12.5px;font-weight:800;color:#ffffff;">#${idx + 1} ${u.username} <span style="color:#64748b;font-size:11px;">(${u.user_id}${tgInfo})</span></div>
-            <div style="font-size:11px;color:${u.is_online ? "#34d399" : "#94a3b8"};margin-top:2px;">
-              ${u.is_online ? "● Online Now" : "○ Offline"} • Tasks Done: ${u.tasks_done} • Bal: ${Number(u.pts_balance || 0).toLocaleString()} PTS
+          <div style="flex:1;min-width:210px;">
+            <div style="font-size:13px;font-weight:900;color:#ffffff;">#${i + 1} ${u.username} <span style="font-size:10.5px;color:#94a3b8;">(${u.user_id}${tgInfo})</span></div>
+            <div style="font-size:11px;color:#cbd5e1;margin-top:2px;">
+              ${stDot} • Tasks Done: <strong style="color:#38bdf8;">${u.tasks_done}</strong> • Bal: <strong style="color:#facc15;">${parseInt(u.pts_balance || 0, 10).toLocaleString()} PTS</strong>
             </div>
             <div class="ub-chips">
-              <span class="ub-chip">Task: <b>${Number(bd.task || 0).toLocaleString()}</b></span>
-              <span class="ub-chip">Game: <b>${Number(bd.game || 0).toLocaleString()}</b></span>
-              <span class="ub-chip">Spin: <b>${Number(bd.spin || 0).toLocaleString()}</b></span>
-              <span class="ub-chip">Mining: <b>${Number(bd.mining || 0).toLocaleString()}</b></span>
-              <span class="ub-chip">Refer: <b>${Number(bd.refer || 0).toLocaleString()}</b></span>
+              <span class="ub-chip">Task: <b>${b.task || 0}</b></span>
+              <span class="ub-chip">Game: <b>${b.game || 0}</b></span>
+              <span class="ub-chip">Spin: <b>${b.spin || 0}</b></span>
+              <span class="ub-chip">Mining: <b>${b.mining || 0}</b></span>
+              <span class="ub-chip">Refer: <b>${b.refer || 0}</b></span>
             </div>
           </div>
           <div style="text-align:right;">
-            <div style="font-size:13px;font-weight:900;color:#facc15;">${Number(u.total_earned_pts || 0).toLocaleString()} PTS</div>
-            <button class="btn-sm-adj" onclick="openNewUserModal('${u.user_id.replace(/'/g, "")}', '${(u.username || "").replace(/'/g, "")}')">± PTS</button>
+            <div style="font-size:14px;font-weight:900;color:#4ade80;">${parseInt(u.total_earned_pts || 0, 10).toLocaleString()} PTS</div>
+            <button class="btn-sm-adj" onclick="openNewUserModal('${u.user_id}', '${u.username.replace(/'/g, "")}')">± PTS</button>
           </div>
         </div>
       `;
     }).join("");
   }
 
-  LAST_LIVE_FEED = d.live_earnings || [];
-  renderLiveFeed(LAST_LIVE_FEED);
-
-  const pw = d.pending_withdrawals || [];
-  document.getElementById("wd-count-pill").textContent = pw.length;
-  document.getElementById("wd-badge-2").textContent = `${pw.length} Pending`;
+  const pW = d.pending_withdrawals || [];
+  document.getElementById("wd-count-pill").textContent = String(pW.length);
+  document.getElementById("wd-badge-2").textContent = `${pW.length} Pending`;
   const wdBox = document.getElementById("wd-list-box");
-  if (!pw.length) {
+  if (!pW.length) {
     wdBox.innerHTML = `<div class="m-card-foot">কোনো পেন্ডিং উইথড্র রিকোয়েস্ট নেই।</div>`;
   } else {
-    wdBox.innerHTML = pw.map(w => `
+    wdBox.innerHTML = pW.map(w => `
       <div class="list-row">
         <div>
-          <div style="font-size:13px;font-weight:800;color:#ffffff;">#${w.id} • ${w.user_id} (${w.method})</div>
-          <div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">Target: <b>${w.account_target}</b> • Req: <b>${Number(w.requested_pts).toLocaleString()} PTS</b> • Net: <b>${Number(w.net_pts).toLocaleString()} PTS</b></div>
+          <div style="font-size:13px;font-weight:900;color:#ffffff;">#${w.id} • ${w.user_id} <span style="color:#facc15;">(${w.method})</span></div>
+          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Acc: <strong style="color:#e2e8f0;">${w.account_target}</strong> • Req: <strong>${w.requested_pts}</strong> • Net: <strong style="color:#4ade80;">${w.net_pts} PTS</strong></div>
         </div>
         <div style="display:flex;gap:6px;">
           <button class="btn-sm-ok" onclick="reviewWd(${w.id}, 'approve')">Approve</button>
@@ -4528,60 +4540,55 @@ function renderPanel(d) {
     `).join("");
   }
 
-  const sw = d.saved_wallets || [];
-  document.getElementById("wal-count-pill").textContent = `${sw.length} Saved`;
+  const sW = d.saved_wallets || [];
+  document.getElementById("wal-count-pill").textContent = `${sW.length} Saved`;
   const walBox = document.getElementById("wal-list-box");
-  if (!sw.length) {
-    walBox.innerHTML = `<div class="m-card-foot">কোনো ভেরিফায়েড ওয়ালেট পাওয়া যায়নি।</div>`;
+  if (!sW.length) {
+    walBox.innerHTML = `<div class="m-card-foot">কোনো ভেরিফায়েড ওয়ালেট নেই।</div>`;
   } else {
-    walBox.innerHTML = sw.map(w => `
+    walBox.innerHTML = sW.map(w => `
       <div class="list-row">
         <div>
-          <div style="font-size:12.5px;font-weight:800;color:#ffffff;">${w.username} <span style="color:#94a3b8;">(${w.user_id})</span></div>
-          <div style="font-size:11.5px;color:#34d399;margin-top:2px;">${w.method}: <b>${w.account_target}</b></div>
+          <div style="font-size:13px;font-weight:800;color:#ffffff;">${w.username} <span style="color:#38bdf8;">(${w.method})</span></div>
+          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Target: <strong style="color:#4ade80;">${w.account_target}</strong> • ID: ${w.user_id}</div>
         </div>
-        <div style="font-size:12px;font-weight:800;color:#facc15;">${Number(w.pts_balance || 0).toLocaleString()} PTS</div>
+        <div style="font-size:12px;font-weight:800;color:#facc15;">${parseInt(w.pts_balance || 0, 10).toLocaleString()} PTS</div>
       </div>
     `).join("");
   }
 
-  document.getElementById("nk-res-bal").textContent = `${Number(d.reserve_balance_pts || 0).toLocaleString()} PTS`;
-  document.getElementById("nk-tier3-pill").textContent = `Tier3 Units: ${Number(d.tier3_ad_units || 0).toLocaleString()}`;
-  const led = d.note_khata || [];
-  const ledBox = document.getElementById("nk-ledger-box");
-  if (!led.length) {
-    ledBox.innerHTML = `<div class="m-card-foot">কোনো এন্ট্রি নেই।</div>`;
+  document.getElementById("nk-res-bal").textContent = `${parseInt(d.reserve_balance_pts || 0, 10).toLocaleString()} PTS`;
+  document.getElementById("nk-tier3-pill").textContent = `Tier3 Units: ${parseInt(d.tier3_ad_units || 0, 10).toLocaleString()}`;
+  const nkRows = d.note_khata || [];
+  const nkBox = document.getElementById("nk-ledger-box");
+  if (!nkRows.length) {
+    nkBox.innerHTML = `<div class="m-card-foot">নোট খাতায় কোনো এন্ট্রি নেই।</div>`;
   } else {
-    ledBox.innerHTML = led.slice(0, 20).map(item => `
-      <div class="list-row">
-        <div>
-          <div style="font-size:12px;font-weight:800;color:#ffffff;">${item.entry_type} • ${item.ref_id}</div>
-          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${item.note_text || ""}</div>
+    nkBox.innerHTML = nkRows.slice(0, 25).map(n => {
+      const isOut = n.entry_type === "withdraw_approved_outflow";
+      return `
+        <div class="list-row">
+          <div>
+            <div style="font-size:12px;font-weight:800;color:#ffffff;">${n.ref_id} • <span style="color:${isOut ? "#f87171" : "#4ade80"};">${n.entry_type}</span></div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${n.note_text || ""} • User: ${n.user_id}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:13px;font-weight:900;color:${isOut ? "#f87171" : "#4ade80"};">${isOut ? "-" : "+"}${n.net_pts} PTS</div>
+            <div style="font-size:10px;color:#64748b;">Res: ${n.reserve_balance_pts}</div>
+          </div>
         </div>
-        <div style="text-align:right;">
-          <div style="font-size:12.5px;font-weight:900;color:${item.entry_type === "withdraw_approved_outflow" ? "#f87171" : "#4ade80"};">${item.entry_type === "withdraw_approved_outflow" ? "-" : "+"}${Number(item.net_pts || 0).toLocaleString()} PTS</div>
-          <div style="font-size:10.5px;color:#facc15;">Res: ${Number(item.reserve_balance_pts || 0).toLocaleString()}</div>
-        </div>
-      </div>
-    `).join("");
+      `;
+    }).join("");
   }
 
-  const ma = d.master_affiliate || {};
-  document.getElementById("master-link-inp").value = ma.link || "";
-  document.getElementById("master-link-meta").textContent = `Joined via Master Link (${ma.code || ""}): ${ma.users_count || 0}`;
-
-  document.getElementById("sc-maint").value = String(parseInt(st.maintenance_mode || 0, 10));
-  document.getElementById("sc-newu").value = String(parseInt(st.allow_new_users ?? 1, 10));
-  document.getElementById("sc-tpts").value = String(parseInt(st.task_reward_pts || 1, 10));
-  document.getElementById("sc-gpts").value = String(parseInt(st.game_reward_pts || 2, 10));
-  document.getElementById("sc-rpts").value = String(parseInt(st.referral_bonus_pts || 25, 10));
-  document.getElementById("sc-ann").value = String(st.announcement_text || "");
+  LAST_LIVE_FEED = d.live_earnings || [];
+  renderLiveFeed();
 }
 
-async function loadPanel(showToastOnOk = false) {
+async function loadPanel(showMsg = false) {
   const k = getKey();
   if (!k) {
-    if (showToastOnOk) notifyAdm("Admin Key দিন");
+    if (showMsg) notifyAdm("Admin Key লিখুন (যেমন TAPMINT_ADMIN_99)");
     return;
   }
   try {
@@ -4589,80 +4596,83 @@ async function loadPanel(showToastOnOk = false) {
       headers: { "X-Admin-Key": k }
     });
     const d = await res.json();
-    if (!res.ok || !d.ok) {
+    if (!d.ok) {
       UNLOCKED = false;
-      if (showToastOnOk) notifyAdm(d.error || "Invalid Admin Key");
+      if (showMsg) notifyAdm(d.error || "Invalid Admin Key");
       return;
     }
     UNLOCKED = true;
-    renderPanel(d);
-    if (showToastOnOk) notifyAdm("3D Admin Panel Unlocked");
-  } catch (_) {
-    if (showToastOnOk) notifyAdm("Network error");
-  }
-}
-
-async function reviewWd(wid, decision) {
-  const k = getKey();
-  if (!k) return notifyAdm("Admin Key required");
-  const r = await fetch("/api/admin/withdraw/review", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Key": k },
-    body: JSON.stringify({ withdraw_id: wid, decision })
-  }).then(x => x.json()).catch(() => ({ ok: false }));
-  if (r.ok) {
-    notifyAdm(`Withdraw #${wid} -> ${r.status}`);
-    await loadPanel(false);
-  } else {
-    notifyAdm(r.error || "Failed");
+    localStorage.setItem("tapmint_adm_key", k);
+    renderOverviewData(d);
+    if (showMsg) notifyAdm("3D Admin Panel Unlocked & Synced ✓");
+  } catch (e) {
+    if (showMsg) notifyAdm("Network error loading admin data");
   }
 }
 
 async function addKhata() {
   const k = getKey();
-  if (!k) return notifyAdm("Admin Key required");
-  const payload = {
-    entry_type: document.getElementById("nk-type").value,
-    gross_pts: parseInt(document.getElementById("nk-gross").value || "0", 10),
-    fee_pts: parseInt(document.getElementById("nk-fee").value || "0", 10),
-    net_pts: parseInt(document.getElementById("nk-net").value || "0", 10),
-    note_text: document.getElementById("nk-note").value.trim()
-  };
+  if (!k) return notifyAdm("আগে Admin Key দিন");
+  const entry_type = document.getElementById("nk-type").value;
+  const gross_pts = parseInt(document.getElementById("nk-gross").value || "0", 10);
+  const fee_pts = parseInt(document.getElementById("nk-fee").value || "0", 10);
+  const net_pts = parseInt(document.getElementById("nk-net").value || String(gross_pts), 10);
+  const note_text = document.getElementById("nk-note").value.trim();
+
   const r = await fetch("/api/admin/note-khata/add", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Admin-Key": k },
-    body: JSON.stringify(payload)
+    body: JSON.stringify({ entry_type, gross_pts, fee_pts, net_pts, note_text })
   }).then(x => x.json()).catch(() => ({ ok: false }));
+
   if (r.ok) {
     document.getElementById("nk-gross").value = "";
     document.getElementById("nk-fee").value = "";
     document.getElementById("nk-net").value = "";
     document.getElementById("nk-note").value = "";
-    notifyAdm(`নোট খাতা আপডেট হয়েছে (Reserve: ${r.reserve_balance_pts} PTS)`);
+    notifyAdm(`নোট খাতা আপডেট হয়েছে • Reserve: ${r.reserve_balance_pts} PTS`);
     await loadPanel(false);
   } else {
     notifyAdm(r.error || "Failed");
   }
 }
 
+async function reviewWd(wid, decision) {
+  const k = getKey();
+  if (!k) return notifyAdm("আগে Admin Key দিন");
+  const r = await fetch("/api/admin/withdraw/review", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Admin-Key": k },
+    body: JSON.stringify({ withdraw_id: wid, decision })
+  }).then(x => x.json()).catch(() => ({ ok: false }));
+
+  if (r.ok) {
+    notifyAdm(`Withdraw #${wid} ${decision} সম্পন্ন হয়েছে`);
+    await loadPanel(false);
+  } else {
+    notifyAdm(r.error || "Review failed");
+  }
+}
+
 async function saveSiteControl() {
   const k = getKey();
-  if (!k) return notifyAdm("Admin Key required");
+  if (!k) return notifyAdm("আগে Admin Key দিন");
   const payload = {
     maintenance_mode: parseInt(document.getElementById("sc-maint").value || "0", 10),
     allow_new_users: parseInt(document.getElementById("sc-newu").value || "1", 10),
     task_reward_pts: parseInt(document.getElementById("sc-tpts").value || "1", 10),
     game_reward_pts: parseInt(document.getElementById("sc-gpts").value || "2", 10),
     referral_bonus_pts: parseInt(document.getElementById("sc-rpts").value || "25", 10),
-    announcement_text: document.getElementById("sc-ann").value.trim()
+    announcement_text: document.getElementById("sc-ann").value.trim(),
   };
   const r = await fetch("/api/admin/site-control", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Admin-Key": k },
     body: JSON.stringify(payload)
   }).then(x => x.json()).catch(() => ({ ok: false }));
+
   if (r.ok) {
-    notifyAdm("Site settings saved");
+    notifyAdm("Site & Reward settings saved ✓");
     await loadPanel(false);
   } else {
     notifyAdm(r.error || "Save failed");
@@ -4670,12 +4680,16 @@ async function saveSiteControl() {
 }
 
 function copyMasterLink() {
-  const inp = document.getElementById("master-link-inp");
-  if (!inp || !inp.value) return notifyAdm("আগে প্যানেল আনলক করুন");
-  inp.select();
-  navigator.clipboard?.writeText(inp.value);
-  notifyAdm("Master Referral Link copied");
+  const el = document.getElementById("master-link-inp");
+  if (!el || !el.value) return notifyAdm("আগে প্যানেল আনলক করুন");
+  el.select();
+  navigator.clipboard?.writeText(el.value);
+  notifyAdm("Master Referral Link copied!");
 }
+
+const savedK = localStorage.getItem("tapmint_adm_key") || "TAPMINT_ADMIN_99";
+document.getElementById("adm-key").value = savedK;
+loadPanel(false);
 
 setInterval(() => {
   if (UNLOCKED) loadPanel(false);
@@ -4683,3 +4697,20 @@ setInterval(() => {
 </script>
 </body>
 </html>"""
+
+
+@app.route("/")
+def index_page():
+    return MINI_APP_HTML
+
+
+@app.route("/admin")
+def admin_page():
+    return ADMIN_3D_HTML
+
+
+init_db()
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
