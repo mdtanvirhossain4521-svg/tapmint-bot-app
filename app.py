@@ -1500,15 +1500,25 @@ def api_admin_user_balance():
         return jsonify({"ok": False, "error": "Unauthorized"}), 401
     data = request.get_json(silent=True) or {}
     uid = (data.get("user_id") or "").strip()
+    uname = (data.get("username") or "").strip()
     delta = int(data.get("delta_pts") or 0)
-    if not uid or delta == 0:
-        return jsonify({"ok": False, "error": "Valid user_id and non-zero delta_pts required"}), 400
+    if not uid:
+        return jsonify({"ok": False, "error": "Valid user_id required"}), 400
 
     conn = get_conn()
     try:
         u = conn.execute("SELECT * FROM users WHERE user_id = ?", (uid,)).fetchone()
         if not u:
-            return jsonify({"ok": False, "error": "User not found"}), 404
+            ident = {
+                "user_id": uid,
+                "telegram_id": uid[3:] if uid.startswith("tg_") and uid[3:].isdigit() else "",
+                "telegram_username": "",
+                "username": uname or uid,
+                "is_telegram_verified": uid.startswith("tg_"),
+            }
+            ensure_user_from_identity(conn, ident)
+            u = conn.execute("SELECT * FROM users WHERE user_id = ?", (uid,)).fetchone()
+
         new_bal = max(0, int(u["pts_balance"]) + delta)
         earned_add = max(0, delta)
         ts = iso_now()
@@ -1520,13 +1530,14 @@ def api_admin_user_balance():
             """,
             (new_bal, earned_add, ts, uid),
         )
-        conn.execute(
-            """
-            INSERT INTO earning_logs (user_id, source_type, pts_delta, ad_tier, security_hash, created_at)
-            VALUES (?, 'admin_adjust', ?, 'tier3', ?, ?)
-            """,
-            (uid, delta, make_security_hash(uid, "admin_adjust", delta, ts), ts),
-        )
+        if delta != 0:
+            conn.execute(
+                """
+                INSERT INTO earning_logs (user_id, source_type, pts_delta, ad_tier, security_hash, created_at)
+                VALUES (?, 'admin_adjust', ?, 'tier3', ?, ?)
+                """,
+                (uid, delta, make_security_hash(uid, "admin_adjust", delta, ts), ts),
+            )
         conn.commit()
         return jsonify({"ok": True, "user_id": uid, "new_balance": new_bal})
     finally:
@@ -3538,219 +3549,389 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>TapMint — 3D Isometric Admin Panel & নোট খাতা</title>
+<title>TapMint Admin Panel • 3D LIVE</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
   body {
-    background:
-      radial-gradient(circle at 18% 12%, rgba(16, 185, 129, 0.22) 0%, transparent 42%),
-      radial-gradient(circle at 85% 20%, rgba(56, 189, 248, 0.2) 0%, transparent 45%),
-      linear-gradient(160deg, #060b14 0%, #0b1624 48%, #050911 100%);
+    background: radial-gradient(circle at 50% 0%, #17342f 0%, #0a1418 46%, #050a0d 100%);
     color: #f8fafc;
     min-height: 100vh;
-    padding: 14px 12px 70px;
-    perspective: 1200px;
+    padding-bottom: 92px;
   }
-  .wrap { max-width: 1020px; margin: 0 auto; }
+  .shell { max-width: 480px; margin: 0 auto; padding: 12px 14px 24px; }
 
-  /* 3D Buttons with Deep Extrusion */
-  .btn-3d {
-    position: relative;
-    border: 1px solid rgba(255,255,255,0.28);
-    border-radius: 14px;
-    padding: 10px 15px;
-    font-weight: 900;
-    cursor: pointer;
-    font-size: 12px;
-    letter-spacing: 0.2px;
-    transition: transform 0.12s ease, box-shadow 0.12s ease;
-    transform: translateY(-2px);
-  }
-  .btn-3d:active { transform: translateY(2px); }
-  .btn-g {
-    background: linear-gradient(180deg, #6ee7b7 0%, #10b981 70%, #047857 100%);
-    color: #022c22;
-    box-shadow: 0 6px 0 #064e3b, 0 12px 24px rgba(16, 185, 129, 0.45), inset 0 1.5px 0 rgba(255,255,255,0.75);
-  }
-  .btn-b {
-    background: linear-gradient(180deg, #7dd3fc 0%, #0284c7 70%, #0369a1 100%);
-    color: #ffffff;
-    box-shadow: 0 6px 0 #0c4a6e, 0 12px 24px rgba(2, 132, 199, 0.45), inset 0 1.5px 0 rgba(255,255,255,0.65);
-  }
-  .btn-r {
-    background: linear-gradient(180deg, #fca5a5 0%, #dc2626 75%, #991b1b 100%);
-    color: #ffffff;
-    box-shadow: 0 6px 0 #7f1d1d, 0 12px 22px rgba(220, 38, 38, 0.42), inset 0 1.5px 0 rgba(255,255,255,0.55);
-  }
-  .btn-y {
-    background: linear-gradient(180deg, #fef08a 0%, #eab308 70%, #a16207 100%);
-    color: #1c1917;
-    box-shadow: 0 6px 0 #713f12, 0 12px 22px rgba(234, 179, 8, 0.4), inset 0 1.5px 0 rgba(255,255,255,0.75);
-  }
-
-  /* 3D Hero Command Center with Isometric Server Cube */
-  .hero-3d {
-    position: relative;
-    background: linear-gradient(145deg, rgba(22, 38, 58, 0.92) 0%, rgba(10, 18, 30, 0.96) 65%, rgba(6, 11, 20, 0.99) 100%);
-    border: 1.5px solid rgba(56, 189, 248, 0.38);
-    border-radius: 26px;
-    padding: 20px 18px;
-    margin-bottom: 18px;
-    box-shadow:
-      0 12px 0 #040811,
-      0 26px 50px rgba(0, 0, 0, 0.8),
-      0 0 36px rgba(16, 185, 129, 0.18),
-      inset 0 2px 0 rgba(255, 255, 255, 0.2);
-    overflow: hidden;
-  }
-  .hero-flex {
+  /* Top Header Exactly Like Screenshot 2 */
+  .top-head {
     display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 16px;
-    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 11px;
+    margin-bottom: 12px;
   }
-  .hero-title-3d {
-    font-size: clamp(22px, 4.6vw, 34px);
-    font-weight: 900;
-    background: linear-gradient(180deg, #ffffff 0%, #bae6fd 48%, #34d399 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 4px 10px rgba(56, 189, 248, 0.35));
-    line-height: 1.15;
-  }
-  .hero-sub-3d { font-size: 12px; color: #94a3b8; margin-top: 5px; font-weight: 600; }
-
-  /* 3D Isometric Server Tower Animation */
-  @keyframes float3d {
-    0%, 100% { transform: translateY(0px); }
-    50% { transform: translateY(-7px); }
-  }
-  .iso-stage {
-    width: 118px;
-    height: 102px;
-    position: relative;
-    animation: float3d 3.4s ease-in-out infinite;
-    flex-shrink: 0;
-  }
-  .iso-layer {
-    position: absolute;
-    left: 24px;
-    width: 68px;
-    height: 68px;
-    border-radius: 16px;
-    transform: rotateX(56deg) rotateZ(45deg);
-    transition: all 0.3s ease;
-  }
-  .iso-l1 {
-    top: 42px;
-    background: linear-gradient(135deg, #0f172a, #1e293b);
-    border: 2px solid #38bdf8;
-    box-shadow: -8px 8px 0 #0284c7, 0 18px 28px rgba(2, 132, 199, 0.55);
-  }
-  .iso-l2 {
-    top: 24px;
-    background: linear-gradient(135deg, #064e3b, #047857);
-    border: 2px solid #6ee7b7;
-    box-shadow: -7px 7px 0 #059669, 0 12px 22px rgba(16, 185, 129, 0.55);
-  }
-  .iso-l3 {
-    top: 6px;
-    background: linear-gradient(135deg, #38bdf8, #34d399);
-    border: 2px solid #ffffff;
-    box-shadow: -6px 6px 0 #0ea5e9, 0 0 24px rgba(110, 231, 183, 0.85);
+  .close-circle {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: linear-gradient(180deg, rgba(45, 58, 55, 0.9), rgba(22, 30, 29, 0.96));
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    color: #cbd5e1;
+    font-size: 16px;
+    font-weight: 700;
     display: flex;
     align-items: center;
     justify-content: center;
-  }
-  .iso-core-dot {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: #ffffff;
-    box-shadow: 0 0 14px #ffffff;
-  }
-
-  /* 3D Tab Bar */
-  .tab-bar-3d {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
-    gap: 10px;
-    margin-bottom: 18px;
-  }
-  .tab-btn-3d {
-    background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
-    border: 1px solid rgba(148, 163, 184, 0.28);
-    color: #cbd5e1;
-    border-radius: 16px;
-    padding: 11px 10px;
-    font-size: 12px;
-    font-weight: 800;
+    flex-shrink: 0;
     cursor: pointer;
-    text-align: center;
-    box-shadow: 0 6px 0 #040811, 0 12px 20px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.16);
-    transition: all 0.14s ease;
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   }
-  .tab-btn-3d.active {
-    background: linear-gradient(180deg, #6ee7b7 0%, #10b981 65%, #059669 100%);
-    color: #022c22;
-    font-weight: 900;
-    border-color: #d1fae5;
-    transform: translateY(-3px);
-    box-shadow: 0 8px 0 #064e3b, 0 16px 28px rgba(16, 185, 129, 0.5), inset 0 2px 0 rgba(255,255,255,0.8);
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
   }
-
-  .tab-page { display: none; }
-  .tab-page.active { display: block; }
-
-  /* 3D Extruded Stat Cards */
-  .grid-stat-6 {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 13px;
-    margin-bottom: 18px;
-  }
-  .stat-3d {
-    position: relative;
-    background: linear-gradient(155deg, rgba(30, 48, 72, 0.94) 0%, rgba(12, 21, 35, 0.98) 100%);
-    border: 1.5px solid rgba(148, 163, 184, 0.25);
-    border-radius: 20px;
-    padding: 14px 13px;
-    box-shadow:
-      0 8px 0 #050a14,
-      0 16px 28px rgba(0, 0, 0, 0.65),
-      inset 0 1.5px 0 rgba(255, 255, 255, 0.18);
-    transition: transform 0.18s ease;
-  }
-  .stat-3d:hover { transform: translateY(-3px); }
-  .stat-3d.c-sky { border-color: rgba(56, 189, 248, 0.45); box-shadow: 0 8px 0 #082f49, 0 16px 28px rgba(2, 132, 199, 0.25), inset 0 1.5px 0 rgba(186, 230, 253, 0.3); }
-  .stat-3d.c-mint { border-color: rgba(52, 211, 153, 0.45); box-shadow: 0 8px 0 #064e3b, 0 16px 28px rgba(16, 185, 129, 0.25), inset 0 1.5px 0 rgba(167, 243, 208, 0.3); }
-  .stat-3d.c-gold { border-color: rgba(250, 204, 21, 0.45); box-shadow: 0 8px 0 #422006, 0 16px 28px rgba(234, 179, 8, 0.22), inset 0 1.5px 0 rgba(254, 240, 138, 0.3); }
-
-  .stat-lbl { font-size: 11px; color: #cbd5e1; font-weight: 800; }
-  .stat-v { font-size: 24px; font-weight: 900; color: #34d399; margin-top: 5px; text-shadow: 0 3px 10px rgba(52, 211, 153, 0.35); }
-  .stat-v.gold { color: #facc15; text-shadow: 0 3px 10px rgba(250, 204, 21, 0.35); }
-  .stat-v.sky { color: #38bdf8; text-shadow: 0 3px 10px rgba(56, 189, 248, 0.35); }
-  .stat-v.mint { color: #6ee7b7; }
-  .stat-sub { font-size: 10.5px; color: #94a3b8; margin-top: 4px; font-weight: 600; }
-
-  /* 3D Glass Panels */
-  .panel-3d {
-    background: linear-gradient(165deg, rgba(22, 37, 56, 0.94) 0%, rgba(10, 17, 29, 0.98) 100%);
-    border: 1.5px solid rgba(148, 163, 184, 0.22);
-    border-radius: 22px;
-    padding: 16px;
-    margin-bottom: 16px;
-    box-shadow:
-      0 10px 0 #040811,
-      0 20px 36px rgba(0, 0, 0, 0.68),
-      inset 0 1.5px 0 rgba(255, 255, 255, 0.14);
-  }
-  .sec-title {
-    font-size: 15px;
+  .main-title {
+    font-size: 20px;
     font-weight: 900;
     color: #ffffff;
+    letter-spacing: -0.2px;
+  }
+  .badge-3d-live {
+    font-size: 10px;
+    font-weight: 900;
+    color: #4ade80;
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(52, 211, 153, 0.42);
+    padding: 3px 8px;
+    border-radius: 999px;
+    letter-spacing: 0.4px;
+  }
+  .sub-desc {
+    font-size: 12px;
+    color: #94a3b8;
+    line-height: 1.4;
+    margin-top: 4px;
+  }
+
+  /* Status Pills Row */
+  .pill-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: linear-gradient(180deg, rgba(24, 34, 48, 0.95), rgba(14, 21, 31, 0.98));
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-bottom: 2px solid #04070d;
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #e2e8f0;
+    box-shadow: 0 5px 12px rgba(0, 0, 0, 0.45);
+  }
+  .dot-live {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #22c55e;
+    box-shadow: 0 0 8px #22c55e;
+  }
+  .dot-live.paused {
+    background: #ef4444;
+    box-shadow: 0 0 8px #ef4444;
+  }
+  .min-wd-pill {
+    display: inline-flex;
+    align-items: center;
+    background: linear-gradient(180deg, rgba(58, 46, 20, 0.72), rgba(33, 26, 12, 0.92));
+    border: 1px solid rgba(250, 204, 21, 0.45);
+    border-bottom: 2px solid #422006;
+    color: #facc15;
+    border-radius: 12px;
+    padding: 7px 12px;
+    font-size: 12px;
+    font-weight: 800;
+    box-shadow: 0 5px 12px rgba(0, 0, 0, 0.45);
+  }
+  .btn-new-user {
+    background: linear-gradient(180deg, #4ade80 0%, #22c55e 60%, #16a34a 100%);
+    color: #052e16;
+    border: 1px solid #bbf7d0;
+    border-bottom: 3px solid #15803d;
+    border-radius: 12px;
+    padding: 7px 14px;
+    font-size: 12px;
+    font-weight: 900;
+    cursor: pointer;
+    box-shadow: 0 0 18px rgba(34, 197, 94, 0.4), 0 6px 14px rgba(0, 0, 0, 0.45);
+  }
+  .btn-new-user:active { transform: translateY(2px); }
+
+  /* Compact Admin Key Bar */
+  .key-strip {
+    display: flex;
+    gap: 8px;
     margin-bottom: 12px;
+    background: rgba(11, 18, 28, 0.92);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 14px;
+    padding: 6px;
+  }
+  .key-inp {
+    flex: 1;
+    background: transparent;
+    border: none;
+    color: #f8fafc;
+    font-size: 12px;
+    padding: 5px 8px;
+    outline: none;
+  }
+  .key-btn {
+    background: linear-gradient(180deg, #38bdf8, #0284c7);
+    color: #ffffff;
+    border: none;
+    border-bottom: 2px solid #0369a1;
+    border-radius: 10px;
+    padding: 6px 12px;
+    font-size: 11px;
+    font-weight: 900;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  /* Two Top Segment Tabs Exactly Like Screenshot 2 */
+  .seg-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .seg-btn {
+    background: linear-gradient(180deg, rgba(24, 33, 47, 0.96) 0%, rgba(13, 19, 29, 0.99) 100%);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-bottom: 4px solid #04070d;
+    border-radius: 15px;
+    padding: 11px 10px;
+    color: #e2e8f0;
+    font-size: 12.5px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    transition: all 0.14s ease;
+  }
+  .seg-btn.active {
+    background: linear-gradient(180deg, #6ee7b7 0%, #34d399 58%, #10b981 100%);
+    color: #052e16;
+    font-weight: 900;
+    border: 1.5px solid #a7f3d0;
+    border-bottom: 4px solid #059669;
+    box-shadow: 0 0 24px rgba(52, 211, 153, 0.52), 0 10px 20px rgba(16, 185, 129, 0.35), inset 0 1.5px 0 rgba(255, 255, 255, 0.72);
+  }
+  .count-pill {
+    background: rgba(250, 204, 21, 0.2);
+    border: 1px solid rgba(250, 204, 21, 0.45);
+    color: #facc15;
+    font-size: 11px;
+    font-weight: 900;
+    padding: 1px 7px;
+    border-radius: 999px;
+  }
+  .seg-btn.active .count-pill {
+    background: rgba(5, 46, 22, 0.2);
+    border-color: rgba(5, 46, 22, 0.4);
+    color: #052e16;
+  }
+
+  .view-sec { display: none; }
+  .view-sec.active { display: block; }
+
+  /* Large 3D Metric Cards Matching Screenshot 2 */
+  .m-card-3d {
+    background: linear-gradient(175deg, rgba(25, 36, 52, 0.96) 0%, rgba(13, 20, 31, 0.99) 100%);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-bottom: 4px solid #050911;
+    border-radius: 20px;
+    padding: 15px 16px;
+    margin-bottom: 12px;
+    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.62), inset 0 1.5px 0 rgba(255, 255, 255, 0.11);
+  }
+  .m-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .m-card-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #cbd5e1;
+  }
+  .m-sq-badge {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    background: linear-gradient(180deg, rgba(35, 52, 68, 0.95), rgba(16, 25, 36, 0.98));
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    box-shadow: 0 5px 12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+    flex-shrink: 0;
+  }
+  .new-tag-sq {
+    font-size: 9.5px;
+    font-weight: 900;
+    background: #38bdf8;
+    color: #082f49;
+    padding: 3px 5px;
+    border-radius: 5px;
+    letter-spacing: 0.3px;
+  }
+  .m-card-mid {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 8px 0 7px;
+  }
+  .m-big-num {
+    font-size: 30px;
+    font-weight: 900;
+    color: #ffffff;
+    letter-spacing: -0.4px;
+    line-height: 1.1;
+  }
+  .m-big-num.mint { color: #34d399; }
+  .m-big-num.gold { color: #facc15; }
+  .m-big-num.sky { color: #38bdf8; }
+
+  .pill-off-mint {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #34d399;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    padding: 5px 11px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .pill-live-cyan {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #38bdf8;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    padding: 5px 11px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .pill-new-violet {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #c4b5fd;
+    background: rgba(139, 92, 246, 0.18);
+    border: 1px solid rgba(167, 139, 250, 0.38);
+    padding: 5px 11px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .pill-gold-tag {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #facc15;
+    background: rgba(234, 179, 8, 0.16);
+    border: 1px solid rgba(250, 204, 21, 0.38);
+    padding: 5px 11px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .m-card-foot {
+    font-size: 12px;
+    color: #94a3b8;
+  }
+
+  /* Source Breakdown Mini Grid inside Overview */
+  .src-grid-5 {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .src-box {
+    background: rgba(8, 13, 22, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 12px;
+    padding: 8px 4px;
+    text-align: center;
+  }
+  .src-n { font-size: 10px; color: #94a3b8; font-weight: 700; }
+  .src-v { font-size: 13px; color: #4ade80; font-weight: 900; margin-top: 2px; }
+  .src-t { font-size: 9.5px; color: #facc15; font-weight: 700; margin-top: 1px; }
+
+  /* Forms & List Items */
+  .inp-3d, .sel-3d {
+    width: 100%;
+    background: rgba(8, 13, 22, 0.95);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    color: #ffffff;
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-size: 13px;
+    margin-bottom: 9px;
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6);
+  }
+  .btn-3d-full {
+    width: 100%;
+    border: 1px solid #86efac;
+    border-bottom: 4px solid #15803d;
+    border-radius: 14px;
+    padding: 11px 14px;
+    background: linear-gradient(180deg, #4ade80 0%, #22c55e 65%, #16a34a 100%);
+    color: #052e16;
+    font-weight: 900;
+    font-size: 13px;
+    cursor: pointer;
+    box-shadow: 0 8px 18px rgba(34, 197, 94, 0.35);
+  }
+  .btn-sm-ok {
+    background: linear-gradient(180deg, #4ade80, #16a34a);
+    color: #052e16;
+    border: none;
+    border-bottom: 3px solid #14532d;
+    border-radius: 10px;
+    padding: 7px 11px;
+    font-size: 11px;
+    font-weight: 900;
+    cursor: pointer;
+  }
+  .btn-sm-no {
+    background: linear-gradient(180deg, #f87171, #dc2626);
+    color: #ffffff;
+    border: none;
+    border-bottom: 3px solid #7f1d1d;
+    border-radius: 10px;
+    padding: 7px 11px;
+    font-size: 11px;
+    font-weight: 900;
+    cursor: pointer;
+  }
+  .list-row {
+    background: rgba(9, 15, 24, 0.92);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-bottom: 2px solid #04070d;
+    border-radius: 14px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -3758,336 +3939,373 @@ ADMIN_3D_HTML = """<!DOCTYPE html>
     flex-wrap: wrap;
   }
 
-  /* 3D Pillar Bar Chart for PTS Sources */
-  .chart-3d-wrap {
+  /* Modal for + New User */
+  .modal-bg {
+    position: fixed;
+    inset: 0;
+    z-index: 85;
+    background: rgba(3, 8, 12, 0.9);
+    backdrop-filter: blur(8px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal-card {
+    width: 100%;
+    max-width: 400px;
+    background: linear-gradient(175deg, #1b2a3c 0%, #0d1520 100%);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-bottom: 4px solid #04070d;
+    border-radius: 20px;
+    padding: 16px;
+    box-shadow: 0 22px 44px rgba(0, 0, 0, 0.85);
+  }
+
+  /* Bottom 5-Button Navigation Exactly Like Screenshot 2 */
+  .adm-bnav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 50;
+    background: linear-gradient(180deg, rgba(13, 21, 32, 0.97) 0%, rgba(7, 12, 19, 0.99) 100%);
+    backdrop-filter: blur(14px);
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+    padding: 8px 8px 11px;
+    box-shadow: 0 -10px 26px rgba(0, 0, 0, 0.78);
+  }
+  .adm-bnav-in {
+    max-width: 480px;
+    margin: 0 auto;
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    gap: 10px;
+    gap: 6px;
     align-items: end;
-    background: radial-gradient(circle at 50% 100%, rgba(16, 185, 129, 0.16), rgba(6, 11, 20, 0.95) 75%);
-    border: 1px solid rgba(56, 189, 248, 0.25);
-    border-radius: 18px;
-    padding: 16px 10px 12px;
-    margin-bottom: 12px;
-    box-shadow: inset 0 4px 14px rgba(0, 0, 0, 0.75);
   }
-  .bar-col {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+  .ab-item {
+    background: linear-gradient(180deg, rgba(28, 40, 56, 0.94) 0%, rgba(16, 24, 35, 0.98) 100%);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-bottom: 4px solid #050911;
+    color: #cbd5e1;
+    border-radius: 14px;
+    padding: 7px 2px 6px;
     text-align: center;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 7px 14px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    transition: all 0.14s ease;
   }
-  .bar-track {
-    width: 100%;
-    max-width: 44px;
-    height: 110px;
-    background: rgba(15, 23, 42, 0.85);
+  .ab-item span {
+    display: block;
+    font-size: 16px;
+    margin-bottom: 2px;
+    line-height: 1.1;
+  }
+  .ab-item.active {
+    background: linear-gradient(180deg, #6ee7b7 0%, #34d399 56%, #10b981 100%);
+    color: #052e16;
+    font-weight: 900;
+    border: 1.5px solid #a7f3d0;
+    border-bottom: 4px solid #059669;
+    transform: translateY(-4px);
+    box-shadow: 0 0 22px rgba(52, 211, 153, 0.6), 0 10px 18px rgba(16, 185, 129, 0.42), inset 0 1.5px 0 rgba(255, 255, 255, 0.75);
+  }
+  .toast {
+    position: fixed;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 99;
+    background: #102a2e;
+    border: 1px solid #34d399;
+    color: #ecfdf5;
+    padding: 10px 16px;
     border-radius: 12px;
-    border: 1px solid rgba(148, 163, 184, 0.2);
-    display: flex;
-    align-items: flex-end;
-    padding: 3px;
-    box-shadow: inset 0 3px 8px rgba(0,0,0,0.8);
-  }
-  .bar-fill-3d {
-    width: 100%;
-    min-height: 12%;
-    border-radius: 9px;
-    background: linear-gradient(180deg, #6ee7b7 0%, #10b981 55%, #047857 100%);
-    box-shadow: 0 0 16px rgba(52, 211, 153, 0.6), inset 0 2px 0 rgba(255,255,255,0.75);
-    transition: height 0.5s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .bar-fill-3d.b2 { background: linear-gradient(180deg, #7dd3fc 0%, #0284c7 60%, #0369a1 100%); box-shadow: 0 0 16px rgba(56, 189, 248, 0.6), inset 0 2px 0 rgba(255,255,255,0.75); }
-  .bar-fill-3d.b3 { background: linear-gradient(180deg, #fde047 0%, #eab308 60%, #a16207 100%); box-shadow: 0 0 16px rgba(250, 204, 21, 0.6), inset 0 2px 0 rgba(255,255,255,0.75); }
-  .bar-fill-3d.b4 { background: linear-gradient(180deg, #f9a8d4 0%, #db2777 60%, #9d174d 100%); box-shadow: 0 0 16px rgba(244, 114, 182, 0.6), inset 0 2px 0 rgba(255,255,255,0.75); }
-  .bar-fill-3d.b5 { background: linear-gradient(180deg, #c4b5fd 0%, #7c3aed 60%, #5b21b6 100%); box-shadow: 0 0 16px rgba(167, 139, 250, 0.6), inset 0 2px 0 rgba(255,255,255,0.75); }
-
-  .bar-lbl { font-size: 11px; font-weight: 800; color: #e2e8f0; margin-top: 7px; }
-  .bar-tot { font-size: 13px; font-weight: 900; color: #4ade80; margin-top: 2px; }
-  .bar-tdy { font-size: 10px; font-weight: 800; color: #facc15; margin-top: 1px; }
-
-  input, select {
-    width: 100%;
-    background: rgba(6, 11, 20, 0.95);
-    border: 1.5px solid rgba(56, 189, 248, 0.28);
-    color: #fff;
-    border-radius: 13px;
-    padding: 11px 13px;
-    font-size: 13px;
-    margin-bottom: 10px;
-    box-shadow: inset 0 3px 7px rgba(0, 0, 0, 0.75);
-  }
-
-  .item-row {
-    background: linear-gradient(180deg, rgba(15, 23, 42, 0.94), rgba(8, 13, 24, 0.98));
-    border: 1px solid rgba(148, 163, 184, 0.2);
-    border-bottom: 3px solid #030712;
-    border-radius: 15px;
-    padding: 11px 13px;
-    margin-bottom: 9px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-    box-shadow: 0 6px 14px rgba(0,0,0,0.45);
-  }
-  .pill-on {
-    display: inline-block; font-size: 10px; font-weight: 900; padding: 3px 9px; border-radius: 99px;
-    background: rgba(16, 185, 129, 0.22); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.5);
-    box-shadow: 0 0 12px rgba(16, 185, 129, 0.35);
-  }
-  .pill-off {
-    display: inline-block; font-size: 10px; font-weight: 800; padding: 3px 9px; border-radius: 99px;
-    background: rgba(100, 116, 139, 0.2); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3);
-  }
-  .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 15px; }
-  .scroll-box { max-height: 340px; overflow-y: auto; padding-right: 3px; }
-  .toast-3d {
-    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 99;
-    background: #0f293a; border: 1.5px solid #38bdf8; color: #f0f9ff;
-    padding: 11px 20px; border-radius: 15px; font-size: 13px; font-weight: 900;
-    display: none; box-shadow: 0 14px 30px rgba(0,0,0,0.75);
+    font-size: 12.5px;
+    font-weight: 800;
+    display: none;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.7);
   }
 </style>
 </head>
 <body>
-<div class="toast-3d" id="adm-toast"></div>
+<div class="toast" id="adm-toast"></div>
 
-<div class="wrap">
-  <!-- 3D ISOMETRIC HERO HEADER -->
-  <div class="hero-3d">
-    <div class="hero-flex">
-      <div style="flex:1;min-width:230px;">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-          <span class="pill-on" id="live-sync-badge">● 3D Holographic Live Engine</span>
-          <span style="font-size:11px;color:#38bdf8;font-weight:800;">REAL-TIME TELEMETRY</span>
-        </div>
-        <div class="hero-title-3d">TapMint 3D Command Center & নোট খাতা</div>
-        <div class="hero-sub-3d">লাইভ ইউজার ট্র্যাকার • আজকের ও সর্বমোট PTS চার্ট • 3D সাইট কন্ট্রোল ও নোট খাতা</div>
+<!-- + New User / PTS Adjust Modal -->
+<div class="modal-bg" id="new-user-modal" onclick="if(event.target===this)closeNewUserModal()">
+  <div class="modal-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <div>
+        <div style="font-size:16px;font-weight:900;color:#ffffff;">+ New User / PTS Control</div>
+        <div style="font-size:11px;color:#94a3b8;margin-top:2px;">নতুন ইউজার তৈরি বা বিদ্যমান ইউজারের PTS যোগ/বিয়োগ করুন</div>
       </div>
-
-      <!-- 3D Floating Isometric Server Tower -->
-      <div class="iso-stage" title="3D Live Server Core">
-        <div class="iso-layer iso-l1"></div>
-        <div class="iso-layer iso-l2"></div>
-        <div class="iso-layer iso-l3"><div class="iso-core-dot"></div></div>
-      </div>
+      <button class="close-circle" style="width:32px;height:32px;font-size:14px;" onclick="closeNewUserModal()">✕</button>
     </div>
+    <input class="inp-3d" id="nu-uid" placeholder="User ID / TG ID (e.g. tg_78219044)" />
+    <input class="inp-3d" id="nu-name" placeholder="User Name (e.g. Tanvir)" />
+    <input class="inp-3d" type="number" id="nu-pts" placeholder="Initial / Add PTS (e.g. 500 or -100)" value="100" />
+    <button class="btn-3d-full" onclick="submitNewUser()">✓ Create / Update User</button>
+  </div>
+</div>
 
-    <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-      <input type="password" id="adm-key" placeholder="Enter TAPMINT_ADMIN_KEY (e.g. TAPMINT_ADMIN_99)" style="margin-bottom:0;flex:1;min-width:210px;" />
-      <button class="btn-3d btn-g" onclick="loadPanel(true)">🔓 Unlock 3D Panel</button>
-      <button class="btn-3d btn-b" onclick="loadPanel(false)">🔄 Live Sync</button>
+<div class="shell">
+  <!-- TOP HEADER LIKE SCREENSHOT 2 -->
+  <div class="top-head">
+    <button class="close-circle" onclick="window.location.href='/'" title="Back to App">✕</button>
+    <div>
+      <div class="title-row">
+        <span class="main-title">TapMint Admin Panel</span>
+        <span class="badge-3d-live" id="badge-3d-live">3D LIVE</span>
+      </div>
+      <div class="sub-desc">মোট ও অ্যাক্টিভ ইউজার, দৈনিক ও সাইট PTS আয়, ওয়ালেট, নোট খাতা ও সম্পূর্ণ 3D কন্ট্রোল</div>
     </div>
   </div>
 
-  <!-- 6 EXTRUDED 3D METRIC CARDS -->
-  <div class="grid-stat-6">
-    <div class="stat-3d c-sky">
-      <div class="stat-lbl">👥 মোট ইউজার (Total)</div>
-      <div class="stat-v sky" id="st-total-u">0</div>
-      <div class="stat-sub" id="st-off-sub">Offline: 0</div>
-    </div>
-    <div class="stat-3d c-mint">
-      <div class="stat-lbl">🟢 অ্যাক্টিভ ইউজার (15m)</div>
-      <div class="stat-v" id="st-act-u">0</div>
-      <div class="stat-sub">এখন লাইভ সক্রিয়</div>
-    </div>
-    <div class="stat-3d c-mint">
-      <div class="stat-lbl">✨ আজকে নতুন ইউজার</div>
-      <div class="stat-v mint" id="st-today-u">+0</div>
-      <div class="stat-sub">আজকের নতুন জয়েন</div>
-    </div>
-    <div class="stat-3d c-gold">
-      <div class="stat-lbl">🏆 সাইটের মোট PTS আয়</div>
-      <div class="stat-v gold" id="st-earned-pts">0</div>
-      <div class="stat-sub" id="st-circ-sub">Circulating: 0 PTS</div>
-    </div>
-    <div class="stat-3d c-mint">
-      <div class="stat-lbl">⚡ আজকের (দৈনিক) PTS</div>
-      <div class="stat-v" id="st-today-pts">0</div>
-      <div class="stat-sub">আজ সব ইউজারের আয়</div>
-    </div>
-    <div class="stat-3d c-gold">
-      <div class="stat-lbl">📒 নোট খাতা রিজার্ভ</div>
-      <div class="stat-v gold" id="st-res">0</div>
-      <div class="stat-sub" id="st-tier3-sub">Tier3 Units: 0</div>
-    </div>
+  <!-- STATUS PILLS ROW 1 -->
+  <div class="pill-row">
+    <div class="status-pill"><span class="dot-live" id="dot-site"></span> <span id="txt-site-status">Site: Live</span></div>
+    <div class="status-pill"><span class="dot-live" id="dot-pay"></span> <span id="txt-pay-status">Payouts: Active</span></div>
   </div>
 
-  <!-- 3D NAVIGATION TABS -->
-  <div class="tab-bar-3d">
-    <button class="tab-btn-3d active" id="tb-overview" onclick="switchAdminTab('overview')">📊 3D Analytics & PTS</button>
-    <button class="tab-btn-3d" id="tb-users" onclick="switchAdminTab('users')">👥 Users & Wallets</button>
-    <button class="tab-btn-3d" id="tb-withdraw" onclick="switchAdminTab('withdraw')">💸 Withdrawals</button>
-    <button class="tab-btn-3d" id="tb-khata" onclick="switchAdminTab('khata')">📒 নোট খাতা</button>
-    <button class="tab-btn-3d" id="tb-control" onclick="switchAdminTab('control')">🎛 Site Control</button>
+  <!-- STATUS PILLS ROW 2 -->
+  <div class="pill-row">
+    <div class="min-wd-pill">Min Withdraw: 1,500 PTS</div>
+    <button class="btn-new-user" onclick="openNewUserModal()">+ New User</button>
   </div>
 
-  <!-- TAB 1: 3D ANALYTICS & SOURCE PTS -->
-  <section class="tab-page active" id="tp-overview">
-    <div class="panel-3d">
-      <div class="sec-title">
-        <span>📊 3D সোর্স অনুযায়ী মোট PTS ও আজকের (দৈনিক) PTS চার্ট</span>
-        <span style="font-size:11px;color:#facc15;">সবুজ = সর্বমোট PTS • হলুদ = আজকের PTS</span>
-      </div>
+  <!-- ADMIN KEY UNLOCK STRIP -->
+  <div class="key-strip">
+    <input class="key-inp" type="password" id="adm-key" placeholder="Admin Key (e.g. TAPMINT_ADMIN_99)" />
+    <button class="key-btn" onclick="loadPanel(true)">🔓 Unlock</button>
+  </div>
 
-      <div class="chart-3d-wrap">
-        <div class="bar-col">
-          <div class="bar-track"><div class="bar-fill-3d" id="bar-task" style="height:20%;"></div></div>
-          <div class="bar-lbl">Tasks</div>
-          <div class="bar-tot" id="src-task">0</div>
-          <div class="bar-tdy" id="tsrc-task">Today: 0</div>
-        </div>
-        <div class="bar-col">
-          <div class="bar-track"><div class="bar-fill-3d b2" id="bar-game" style="height:20%;"></div></div>
-          <div class="bar-lbl">Games</div>
-          <div class="bar-tot" id="src-game">0</div>
-          <div class="bar-tdy" id="tsrc-game">Today: 0</div>
-        </div>
-        <div class="bar-col">
-          <div class="bar-track"><div class="bar-fill-3d b3" id="bar-mining" style="height:20%;"></div></div>
-          <div class="bar-lbl">Mining</div>
-          <div class="bar-tot" id="src-mining">0</div>
-          <div class="bar-tdy" id="tsrc-mining">Today: 0</div>
-        </div>
-        <div class="bar-col">
-          <div class="bar-track"><div class="bar-fill-3d b4" id="bar-spin" style="height:20%;"></div></div>
-          <div class="bar-lbl">Spin</div>
-          <div class="bar-tot" id="src-spin">0</div>
-          <div class="bar-tdy" id="tsrc-spin">Today: 0</div>
-        </div>
-        <div class="bar-col">
-          <div class="bar-track"><div class="bar-fill-3d b5" id="bar-refer" style="height:20%;"></div></div>
-          <div class="bar-lbl">Refer</div>
-          <div class="bar-tot" id="src-refer">0</div>
-          <div class="bar-tdy" id="tsrc-refer">Today: 0</div>
-        </div>
+  <!-- TWO SEGMENT TABS LIKE SCREENSHOT 2 -->
+  <div class="seg-2">
+    <button class="seg-btn active" id="seg-overview" onclick="goAdmTab('overview')">📊 ওভারভিউ ও ইউজার আয়</button>
+    <button class="seg-btn" id="seg-wallet" onclick="goAdmTab('wallet')">🔐 ওয়ালেট ও উইথড্র <span class="count-pill" id="wd-count-pill">0</span></button>
+  </div>
+
+  <!-- VIEW 1: OVERVIEW (EXACTLY MATCHING SCREENSHOT 2 CARDS) -->
+  <section class="view-sec active" id="sec-overview">
+    <!-- Card 1: Total Users -->
+    <div class="m-card-3d">
+      <div class="m-card-top">
+        <div class="m-card-title">মোট ইউজার (Total Users)</div>
+        <div class="m-sq-badge">👥</div>
+      </div>
+      <div class="m-card-mid">
+        <div class="m-big-num" id="ov-total-users">0</div>
+        <div class="pill-off-mint" id="ov-offline-pill">Offline: 0</div>
+      </div>
+      <div class="m-card-foot">রেজিস্টার্ড মোট অ্যাকাউন্ট ও অফলাইন ইউজার</div>
+    </div>
+
+    <!-- Card 2: Active Working Users -->
+    <div class="m-card-3d">
+      <div class="m-card-top">
+        <div class="m-card-title">অ্যাক্টিভ ইউজার (Active Working)</div>
+        <div class="m-sq-badge">⚡</div>
+      </div>
+      <div class="m-card-mid">
+        <div class="m-big-num" id="ov-active-users">0</div>
+        <div class="pill-live-cyan">Live Now</div>
+      </div>
+      <div class="m-card-foot">টাস্ক, মাইনিং বা গেমে এই মুহূর্তে সক্রিয়</div>
+    </div>
+
+    <!-- Card 3: Today New Users -->
+    <div class="m-card-3d">
+      <div class="m-card-top">
+        <div class="m-card-title">আজকে নতুন ইউজার (Today New Users)</div>
+        <div class="m-sq-badge"><span class="new-tag-sq">NEW</span></div>
+      </div>
+      <div class="m-card-mid">
+        <div class="m-big-num" id="ov-today-users">0</div>
+        <div class="pill-new-violet" id="ov-today-pill">+0 আজকে জয়েন</div>
+      </div>
+      <div class="m-card-foot">আজ সাইটে নতুন রেজিস্ট্রেশন করা ইউজার</div>
+    </div>
+
+    <!-- Card 4: Site Total PTS -->
+    <div class="m-card-3d">
+      <div class="m-card-top">
+        <div class="m-card-title">সাইটের মোট PTS আয় (Site Total PTS)</div>
+        <div class="m-sq-badge">🌐</div>
+      </div>
+      <div class="m-card-mid">
+        <div class="m-big-num gold" id="ov-site-pts">0</div>
+        <div class="pill-gold-tag" id="ov-circ-pill">Circulating: 0</div>
+      </div>
+      <div class="m-card-foot">সকল সোর্স থেকে ইউজারদের সর্বমোট PTS আয়</div>
+      <div class="src-grid-5">
+        <div class="src-box"><div class="src-n">Tasks</div><div class="src-v" id="s-task">0</div><div class="src-t" id="t-task">+0</div></div>
+        <div class="src-box"><div class="src-n">Games</div><div class="src-v" id="s-game">0</div><div class="src-t" id="t-game">+0</div></div>
+        <div class="src-box"><div class="src-n">Mining</div><div class="src-v" id="s-mining">0</div><div class="src-t" id="t-mining">+0</div></div>
+        <div class="src-box"><div class="src-n">Spin</div><div class="src-v" id="s-spin">0</div><div class="src-t" id="t-spin">+0</div></div>
+        <div class="src-box"><div class="src-n">Refer</div><div class="src-v" id="s-refer">0</div><div class="src-t" id="t-refer">+0</div></div>
       </div>
     </div>
 
-    <div class="panel-3d">
-      <div class="sec-title"><span>🔗 Master / Affiliate Referral Link</span></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;">
-        <input type="text" id="master-ref-link" readonly style="margin-bottom:0;flex:1;min-width:220px;" placeholder="Unlock panel to view Master Affiliate Link" />
-        <button class="btn-3d btn-b" onclick="copyMasterRef()">📋 Copy Master Link</button>
+    <!-- Card 5: Today Daily PTS -->
+    <div class="m-card-3d">
+      <div class="m-card-top">
+        <div class="m-card-title">আজকের (দৈনিক) PTS আয় (Today PTS)</div>
+        <div class="m-sq-badge">📈</div>
       </div>
-      <div style="font-size:12px;color:#94a3b8;margin-top:8px;" id="master-ref-meta">Master Affiliate Users: 0</div>
+      <div class="m-card-mid">
+        <div class="m-big-num mint" id="ov-today-pts">0</div>
+        <div class="pill-off-mint">Daily Earning</div>
+      </div>
+      <div class="m-card-foot">আজ সারাদিনে সব ইউজারের মোট অর্জিত PTS</div>
     </div>
 
-    <div class="panel-3d">
-      <div class="sec-title"><span>⚡ Live Earning Feed (সাম্প্রতিক লাইভ PTS আয়)</span></div>
-      <div class="scroll-box" id="live-earn-list">
-        <div style="font-size:12px;color:#94a3b8;">অ্যাডমিন কি দিয়ে আনলক করলে লাইভ আর্নিং দেখা যাবে।</div>
+    <!-- Card 6: Hardworking Top Users -->
+    <div class="m-card-3d">
+      <div class="m-card-top" style="margin-bottom:10px;">
+        <div class="m-card-title" style="color:#ffffff;">🏅 পরিশ্রমী টপ ইউজার (Hardworking Users)</div>
+        <div class="pill-live-cyan">Top Earners</div>
       </div>
-    </div>
-  </section>
-
-  <!-- TAB 2: USERS & WALLETS -->
-  <section class="tab-page" id="tp-users">
-    <div class="two-col">
-      <div class="panel-3d">
-        <div class="sec-title"><span>🏅 Most Hardworking Users (Top Earners)</span></div>
-        <div class="scroll-box" id="top-users-list">
-          <div style="font-size:12px;color:#94a3b8;">কোনো ইউজার ডেটা লোড হয়নি।</div>
-        </div>
-      </div>
-
-      <div class="panel-3d">
-        <div class="sec-title"><span>👛 Saved & Verified User Wallets</span></div>
-        <div class="scroll-box" id="saved-wallets-list">
-          <div style="font-size:12px;color:#94a3b8;">কোনো সেভ করা ওয়ালেট লোড হয়নি।</div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- TAB 3: WITHDRAWALS -->
-  <section class="tab-page" id="tp-withdraw">
-    <div class="panel-3d">
-      <div class="sec-title"><span>💸 Pending Withdrawals</span></div>
-      <div class="scroll-box" id="w-list">
-        <div style="font-size:13px;color:#94a3b8;">কোনো পেন্ডিং উইথড্র নেই</div>
-      </div>
-    </div>
-  </section>
-
-  <!-- TAB 4: NOTE KHATA -->
-  <section class="tab-page" id="tp-khata">
-    <div class="two-col">
-      <div class="panel-3d">
-        <div class="sec-title"><span>📒 নোট খাতা (Manual Entry)</span></div>
-        <select id="nk-type">
-          <option value="tier3_ad_inflow">Tier 3 Ad Inflow</option>
-          <option value="withdraw_fee_inflow">Withdraw Fee Inflow</option>
-          <option value="withdraw_approved_outflow">Withdraw Approved Outflow</option>
-        </select>
-        <input type="number" id="nk-gross" placeholder="Gross PTS" value="0" />
-        <input type="number" id="nk-fee" placeholder="Fee PTS" value="0" />
-        <input type="number" id="nk-net" placeholder="Net PTS" value="0" />
-        <input type="text" id="nk-note" placeholder="নোট খাতার বিবরণ" />
-        <button class="btn-3d btn-g" style="width:100%;" onclick="addKhata()">💾 Save to নোট খাতা</button>
-      </div>
-
-      <div class="panel-3d">
-        <div class="sec-title"><span>📜 নোট খাতা লেজার লগ</span></div>
-        <div class="scroll-box" id="nk-list"></div>
+      <div id="top-users-box">
+        <div class="m-card-foot">অ্যাডমিন কী দিয়ে আনলক করলে টপ ইউজার তালিকা দেখা যাবে।</div>
       </div>
     </div>
   </section>
 
-  <!-- TAB 5: SITE CONTROL -->
-  <section class="tab-page" id="tp-control">
-    <div class="two-col">
-      <div class="panel-3d">
-        <div class="sec-title"><span>🎛 Full Site Control & Reward Settings</span></div>
-        <label style="font-size:11px;color:#94a3b8;">Maintenance Mode</label>
-        <select id="sc-maint">
-          <option value="0">Normal Live (0)</option>
-          <option value="1">Maintenance Locked (1)</option>
-        </select>
-        <label style="font-size:11px;color:#94a3b8;">New User Registration</label>
-        <select id="sc-newu">
-          <option value="1">Allow New Users (1)</option>
-          <option value="0">Pause New Signups (0)</option>
-        </select>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
-          <div>
-            <label style="font-size:11px;color:#94a3b8;">Task PTS</label>
-            <input type="number" id="sc-tpts" value="1" />
-          </div>
-          <div>
-            <label style="font-size:11px;color:#94a3b8;">Game PTS</label>
-            <input type="number" id="sc-gpts" value="2" />
-          </div>
-          <div>
-            <label style="font-size:11px;color:#94a3b8;">Ref Bonus</label>
-            <input type="number" id="sc-rpts" value="25" />
-          </div>
+  <!-- VIEW 2: WALLET & WITHDRAWALS -->
+  <section class="view-sec" id="sec-wallet">
+    <div class="m-card-3d">
+      <div class="m-card-top" style="margin-bottom:10px;">
+        <div class="m-card-title" style="color:#ffffff;">💸 পেন্ডিং উইথড্র রিকোয়েস্ট</div>
+        <div class="pill-gold-tag" id="wd-badge-2">0 Pending</div>
+      </div>
+      <div id="wd-list-box">
+        <div class="m-card-foot">কোনো পেন্ডিং উইথড্র রিকোয়েস্ট নেই।</div>
+      </div>
+    </div>
+
+    <div class="m-card-3d">
+      <div class="m-card-top" style="margin-bottom:10px;">
+        <div class="m-card-title" style="color:#ffffff;">👛 ইউজারদের ভেরিফায়েড ওয়ালেট তালিকা</div>
+        <div class="pill-off-mint" id="wal-count-pill">0 Saved</div>
+      </div>
+      <div id="wal-list-box">
+        <div class="m-card-foot">কোনো ভেরিফায়েড ওয়ালেট পাওয়া যায়নি।</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 3: NOTE KHATA -->
+  <section class="view-sec" id="sec-khata">
+    <div class="m-card-3d">
+      <div class="m-card-top">
+        <div class="m-card-title">📒 নোট খাতা রিজার্ভ ব্যালেন্স</div>
+        <div class="m-sq-badge">📒</div>
+      </div>
+      <div class="m-card-mid">
+        <div class="m-big-num gold" id="nk-res-bal">0 PTS</div>
+        <div class="pill-gold-tag" id="nk-tier3-pill">Tier3 Units: 0</div>
+      </div>
+      <div class="m-card-foot">অ্যাড ইনফ্লো, উইথড্র ফি ও পেআউট লেজার ব্যালেন্স</div>
+    </div>
+
+    <div class="m-card-3d">
+      <div class="m-card-title" style="color:#ffffff;margin-bottom:10px;">➕ নোট খাতায় নতুন এন্ট্রি লিখুন</div>
+      <select class="sel-3d" id="nk-type">
+        <option value="tier3_ad_inflow">Tier 3 Ad Inflow (+)</option>
+        <option value="withdraw_fee_inflow">Withdraw Fee Inflow (+)</option>
+        <option value="withdraw_approved_outflow">Withdraw Payout Outflow (-)</option>
+      </select>
+      <input class="inp-3d" type="number" id="nk-gross" placeholder="Gross PTS" />
+      <input class="inp-3d" type="number" id="nk-fee" placeholder="Fee PTS" />
+      <input class="inp-3d" type="number" id="nk-net" placeholder="Net PTS" />
+      <input class="inp-3d" type="text" id="nk-note" placeholder="নোট খাতার বিবরণ লিখুন..." />
+      <button class="btn-3d-full" onclick="addKhata()">💾 নোট খাতায় সেভ করুন</button>
+    </div>
+
+    <div class="m-card-3d">
+      <div class="m-card-title" style="color:#ffffff;margin-bottom:10px;">📜 সাম্প্রতিক নোট খাতা হিসাব</div>
+      <div id="nk-ledger-box">
+        <div class="m-card-foot">কোনো এন্ট্রি নেই।</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 4: LIVE FEED -->
+  <section class="view-sec" id="sec-live">
+    <div class="m-card-3d">
+      <div class="m-card-top" style="margin-bottom:10px;">
+        <div class="m-card-title" style="color:#ffffff;">⚡ লাইভ ইউজার আর্নিং ফিড</div>
+        <div class="pill-off-mint">Real-Time</div>
+      </div>
+      <div id="live-feed-box">
+        <div class="m-card-foot">অ্যাডমিন কী দিয়ে আনলক করলে লাইভ আয় দেখা যাবে।</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 5: FULL SITE CONTROL -->
+  <section class="view-sec" id="sec-control">
+    <div class="m-card-3d">
+      <div class="m-card-title" style="color:#ffffff;margin-bottom:10px;">🔗 Master / Affiliate রেফারেল লিংক</div>
+      <input class="inp-3d" id="master-link-inp" readonly placeholder="Unlock panel to load link" />
+      <button class="btn-3d-full" onclick="copyMasterLink()">📋 Copy Master Referral Link</button>
+      <div class="m-card-foot" style="margin-top:8px;" id="master-link-meta">Joined via Master Link: 0</div>
+    </div>
+
+    <div class="m-card-3d">
+      <div class="m-card-title" style="color:#ffffff;margin-bottom:10px;">⚙ সম্পূর্ণ সাইট ও রিওয়ার্ড কন্ট্রোল</div>
+      <label style="font-size:11px;color:#94a3b8;">Site Live / Maintenance Status</label>
+      <select class="sel-3d" id="sc-maint">
+        <option value="0">Site: Live (0)</option>
+        <option value="1">Maintenance Mode (1)</option>
+      </select>
+
+      <label style="font-size:11px;color:#94a3b8;">New User Registration</label>
+      <select class="sel-3d" id="sc-newu">
+        <option value="1">Allow New Users (1)</option>
+        <option value="0">Pause New Users (0)</option>
+      </select>
+
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+        <div>
+          <label style="font-size:10.5px;color:#94a3b8;">Task PTS</label>
+          <input class="inp-3d" type="number" id="sc-tpts" value="1" />
         </div>
-        <input type="text" id="sc-ann" placeholder="Site Notice / Announcement" />
-        <button class="btn-3d btn-g" style="width:100%;" onclick="saveSiteControl()">✅ Save Site Control</button>
+        <div>
+          <label style="font-size:10.5px;color:#94a3b8;">Game PTS</label>
+          <input class="inp-3d" type="number" id="sc-gpts" value="2" />
+        </div>
+        <div>
+          <label style="font-size:10.5px;color:#94a3b8;">Ref PTS</label>
+          <input class="inp-3d" type="number" id="sc-rpts" value="25" />
+        </div>
       </div>
 
-      <div class="panel-3d">
-        <div class="sec-title"><span>⚡ Manual User PTS Adjust</span></div>
-        <input type="text" id="ub-uid" placeholder="user_id or tg_12345" />
-        <input type="number" id="ub-delta" placeholder="+100 or -50" />
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
-          <button class="btn-3d btn-g" onclick="quickDelta(50)">+50 PTS</button>
-          <button class="btn-3d btn-y" onclick="quickDelta(-50)">-50 PTS</button>
-        </div>
-        <button class="btn-3d btn-b" style="width:100%;" onclick="adjustUserPts()">⚡ Apply PTS Change</button>
-      </div>
+      <label style="font-size:11px;color:#94a3b8;">Announcement Notice</label>
+      <input class="inp-3d" type="text" id="sc-ann" placeholder="Site notice text" />
+      <button class="btn-3d-full" onclick="saveSiteControl()">✅ Save All Site Settings</button>
     </div>
   </section>
 </div>
 
-<script>
-let PANEL_UNLOCKED = false;
+<!-- FIXED 5-BUTTON BOTTOM NAV EXACTLY LIKE SCREENSHOT 2 -->
+<nav class="adm-bnav">
+  <div class="adm-bnav-in">
+    <button class="ab-item active" id="ab-overview" onclick="goAdmTab('overview')"><span>📊</span>ওভারভিউ</button>
+    <button class="ab-item" id="ab-wallet" onclick="goAdmTab('wallet')"><span>🔐</span>ওয়ালেট</button>
+    <button class="ab-item" id="ab-khata" onclick="goAdmTab('khata')"><span>📒</span>নোট খাতা</button>
+    <button class="ab-item" id="ab-live" onclick="goAdmTab('live')"><span>⚡</span>লাইভ ফিড</button>
+    <button class="ab-item" id="ab-control" onclick="goAdmTab('control')"><span>⚙</span>কন্ট্রোল</button>
+  </div>
+</nav>
 
-function admToast(msg) {
+<script>
+let UNLOCKED = false;
+
+function notifyAdm(msg) {
   const el = document.getElementById("adm-toast");
   if (!el) return;
   el.textContent = msg;
@@ -4096,278 +4314,289 @@ function admToast(msg) {
   window._at = setTimeout(() => { el.style.display = "none"; }, 2800);
 }
 
-function switchAdminTab(tabName) {
-  document.querySelectorAll(".tab-page").forEach(p => p.classList.remove("active"));
-  document.querySelectorAll(".tab-btn-3d").forEach(b => b.classList.remove("active"));
-  const page = document.getElementById("tp-" + tabName);
-  const btn = document.getElementById("tb-" + tabName);
-  if (page) page.classList.add("active");
-  if (btn) btn.classList.add("active");
-}
-
 function getKey() {
   return document.getElementById("adm-key").value.trim();
 }
 
-function quickDelta(val) {
-  const inp = document.getElementById("ub-delta");
-  const cur = parseInt(inp.value || "0", 10);
-  inp.value = String((isNaN(cur) ? 0 : cur) + val);
+function goAdmTab(tab) {
+  document.querySelectorAll(".view-sec").forEach(s => s.classList.remove("active"));
+  document.querySelectorAll(".ab-item").forEach(b => b.classList.remove("active"));
+  const sec = document.getElementById("sec-" + tab);
+  const btn = document.getElementById("ab-" + tab);
+  if (sec) sec.classList.add("active");
+  if (btn) btn.classList.add("active");
+
+  document.getElementById("seg-overview").classList.toggle("active", tab === "overview");
+  document.getElementById("seg-wallet").classList.toggle("active", tab === "wallet");
 }
 
-async function loadPanel(showAlertOnFail = false) {
+function openNewUserModal() {
+  document.getElementById("new-user-modal").classList.add("open");
+}
+
+function closeNewUserModal() {
+  document.getElementById("new-user-modal").classList.remove("open");
+}
+
+async function submitNewUser() {
+  const k = getKey();
+  if (!k) return notifyAdm("আগে Admin Key দিয়ে আনলক করুন");
+  const uid = document.getElementById("nu-uid").value.trim();
+  const uname = document.getElementById("nu-name").value.trim();
+  const delta = parseInt(document.getElementById("nu-pts").value || "0", 10);
+  if (!uid) return notifyAdm("User ID দিন");
+
+  const r = await fetch("/api/admin/user-balance", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Admin-Key": k },
+    body: JSON.stringify({ user_id: uid, username: uname, delta_pts: delta }),
+  }).then(x => x.json());
+
+  if (r.ok) {
+    closeNewUserModal();
+    notifyAdm(`User ${r.user_id} updated (${r.new_balance} PTS)`);
+    loadPanel(false);
+  } else {
+    notifyAdm(r.error || "Failed");
+  }
+}
+
+async function loadPanel(alertFail = false) {
   const k = getKey();
   if (!k) {
-    if (showAlertOnFail) admToast("আগে TAPMINT_ADMIN_KEY দিন");
+    if (alertFail) notifyAdm("আগে Admin Key দিন");
     return;
   }
   const r = await fetch("/api/admin/overview?admin_key=" + encodeURIComponent(k)).then(x => x.json());
   if (!r.ok) {
-    if (showAlertOnFail) admToast(r.error || "Unauthorized");
+    if (alertFail) notifyAdm(r.error || "Invalid Admin Key");
     return;
   }
-  PANEL_UNLOCKED = true;
-  document.getElementById("live-sync-badge").textContent = "● 3D Live Sync Active (5s)";
+  UNLOCKED = true;
+  document.getElementById("badge-3d-live").textContent = "3D LIVE • SYNC";
 
   const totalU = Number(r.total_users || 0);
   const actU = Number(r.active_users || 0);
   const offU = Number(r.offline_users || 0);
-  const todayU = Number(r.today_new_users || 0);
+  const tdyU = Number(r.today_new_users || 0);
+  const sitePts = Number(r.total_earned_pts_all || 0);
+  const todayPts = Number(r.today_earned_pts_all || 0);
+  const circPts = Number(r.total_circulating_pts || 0);
 
-  document.getElementById("st-total-u").textContent = totalU.toLocaleString();
-  document.getElementById("st-off-sub").textContent = `Offline: ${offU.toLocaleString()}`;
-  document.getElementById("st-act-u").textContent = actU.toLocaleString();
-  document.getElementById("st-today-u").textContent = "+" + todayU.toLocaleString();
-
-  document.getElementById("st-earned-pts").textContent = Number(r.total_earned_pts_all || 0).toLocaleString();
-  document.getElementById("st-circ-sub").textContent = `Circulating: ${Number(r.total_circulating_pts || 0).toLocaleString()} PTS`;
-  document.getElementById("st-today-pts").textContent = Number(r.today_earned_pts_all || 0).toLocaleString();
-
-  document.getElementById("st-res").textContent = Number(r.reserve_balance_pts || 0).toLocaleString();
-  document.getElementById("st-tier3-sub").textContent = `Tier3 Units: ${Number(r.tier3_ad_units || 0).toLocaleString()}`;
+  document.getElementById("ov-total-users").textContent = totalU.toLocaleString();
+  document.getElementById("ov-offline-pill").textContent = "Offline: " + offU.toLocaleString();
+  document.getElementById("ov-active-users").textContent = actU.toLocaleString();
+  document.getElementById("ov-today-users").textContent = tdyU.toLocaleString();
+  document.getElementById("ov-today-pill").textContent = `+${tdyU.toLocaleString()} আজকে জয়েন`;
+  document.getElementById("ov-site-pts").textContent = sitePts.toLocaleString();
+  document.getElementById("ov-circ-pill").textContent = "Circulating: " + circPts.toLocaleString();
+  document.getElementById("ov-today-pts").textContent = todayPts.toLocaleString();
 
   const st = r.source_totals || {};
-  const tst = r.today_source_totals || {};
-  const vals = [
-    Number(st.task || 0),
-    Number(st.game || 0),
-    Number(st.mining || 0),
-    Number(st.spin || 0),
-    Number(st.refer || 0),
-  ];
-  const maxVal = Math.max(10, ...vals);
+  const tdy = r.today_source_totals || {};
+  ["task", "game", "mining", "spin", "refer"].forEach(cat => {
+    document.getElementById("s-" + cat).textContent = Number(st[cat] || 0).toLocaleString();
+    document.getElementById("t-" + cat).textContent = "+" + Number(tdy[cat] || 0).toLocaleString();
+  });
 
-  const setBar = (barId, totId, tdyId, totV, tdyV) => {
-    const pct = Math.max(12, Math.min(100, Math.round((totV / maxVal) * 100)));
-    document.getElementById(barId).style.height = pct + "%";
-    document.getElementById(totId).textContent = totV.toLocaleString();
-    document.getElementById(tdyId).textContent = "Today: " + tdyV.toLocaleString();
-  };
-
-  setBar("bar-task", "src-task", "tsrc-task", Number(st.task || 0), Number(tst.task || 0));
-  setBar("bar-game", "src-game", "tsrc-game", Number(st.game || 0), Number(tst.game || 0));
-  setBar("bar-mining", "src-mining", "tsrc-mining", Number(st.mining || 0), Number(tst.mining || 0));
-  setBar("bar-spin", "src-spin", "tsrc-spin", Number(st.spin || 0), Number(tst.spin || 0));
-  setBar("bar-refer", "src-refer", "tsrc-refer", Number(st.refer || 0), Number(tst.refer || 0));
-
-  const leBox = document.getElementById("live-earn-list");
-  leBox.innerHTML = "";
-  if (!r.live_earnings || !r.live_earnings.length) {
-    leBox.innerHTML = `<div style="font-size:12px;color:#94a3b8;">এখনো কোনো লাইভ আর্নিং লগ নেই।</div>`;
-  } else {
-    for (const item of r.live_earnings) {
-      const div = document.createElement("div");
-      div.className = "item-row";
-      div.innerHTML = `
+  // Top Users
+  const topBox = document.getElementById("top-users-box");
+  if (r.hardworking_users && r.hardworking_users.length) {
+    topBox.innerHTML = r.hardworking_users.map((u, idx) => `
+      <div class="list-row">
         <div>
-          <strong>${item.username}</strong> <span style="font-size:11px;color:#94a3b8;">(${item.user_id})</span><br/>
-          <span style="font-size:12px;color:#38bdf8;">[${item.category.toUpperCase()}]</span>
-          <span style="font-size:12px;color:#cbd5e1;">${item.source_type}</span>
+          <strong style="font-size:13px;color:#ffffff;">#${idx + 1} ${u.username}</strong>
+          <span style="font-size:10px;padding:2px 7px;border-radius:999px;margin-left:5px;font-weight:800;${u.is_online ? "background:rgba(16,185,129,0.2);color:#4ade80;" : "background:rgba(100,116,139,0.2);color:#94a3b8;"}">
+            ${u.is_online ? "Online" : "Offline"}
+          </span>
+          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">ID: ${u.user_id} • Tasks: ${u.tasks_done}</div>
         </div>
         <div style="text-align:right;">
-          <div style="font-size:14px;font-weight:900;color:#4ade80;">+${item.pts_delta} PTS</div>
-          <div style="font-size:10px;color:#64748b;">${item.created_at}</div>
+          <div style="font-size:13px;font-weight:900;color:#4ade80;">${Number(u.total_earned_pts || 0).toLocaleString()} PTS</div>
+          <div style="font-size:11px;color:#facc15;">Bal: ${Number(u.pts_balance || 0).toLocaleString()}</div>
         </div>
-      `;
-      leBox.appendChild(div);
-    }
-  }
-
-  const tuBox = document.getElementById("top-users-list");
-  tuBox.innerHTML = "";
-  for (let i = 0; i < (r.hardworking_users || []).length; i++) {
-    const hu = r.hardworking_users[i];
-    const tgTag = hu.telegram_id ? ` • TG:${hu.telegram_id}` : "";
-    const tgHandle = hu.telegram_username ? ` • @${hu.telegram_username}` : "";
-    const div = document.createElement("div");
-    div.className = "item-row";
-    div.innerHTML = `
-      <div>
-        <strong>#${i + 1} ${hu.username}</strong> <span style="font-size:11px;color:#94a3b8;">(${hu.user_id}${tgTag}${tgHandle})</span>
-        ${hu.is_online ? `<span class="pill-on">● Active</span>` : `<span class="pill-off">Offline</span>`}<br/>
-        <span style="font-size:12px;color:#cbd5e1;">Tasks Done: ${hu.tasks_done} • Bal: ${hu.pts_balance} PTS</span>
       </div>
-      <div style="font-size:14px;font-weight:900;color:#facc15;">${Number(hu.total_earned_pts).toLocaleString()} PTS</div>
-    `;
-    tuBox.appendChild(div);
+    `).join("");
+  } else {
+    topBox.innerHTML = `<div class="m-card-foot">এখনো কোনো ইউজার নেই।</div>`;
   }
 
-  const swBox = document.getElementById("saved-wallets-list");
-  swBox.innerHTML = "";
-  if (!r.saved_wallets || !r.saved_wallets.length) {
-    swBox.innerHTML = `<div style="font-size:12px;color:#94a3b8;">কোনো ইউজার এখনো ওয়ালেট সেভ করেনি।</div>`;
-  } else {
-    for (const sw of r.saved_wallets) {
-      const div = document.createElement("div");
-      div.className = "item-row";
-      div.innerHTML = `
+  // Withdrawals
+  const pList = r.pending_withdrawals || [];
+  document.getElementById("wd-count-pill").textContent = pList.length;
+  document.getElementById("wd-badge-2").textContent = `${pList.length} Pending`;
+
+  const wdBox = document.getElementById("wd-list-box");
+  if (pList.length) {
+    wdBox.innerHTML = pList.map(w => `
+      <div class="list-row">
         <div>
-          <strong>${sw.username}</strong> <span style="font-size:11px;color:#94a3b8;">(${sw.user_id}${sw.telegram_id ? ` • TG:${sw.telegram_id}` : ""}${sw.telegram_username ? ` • @${sw.telegram_username}` : ""})</span>
-          ${sw.verified ? `<span class="pill-on">✓ Verified</span>` : `<span class="pill-off">Unverified</span>`}<br/>
-          <span style="font-size:12px;color:#34d399;font-weight:700;">${sw.method}:</span>
-          <span style="font-size:12px;color:#ffffff;">${sw.account_target}</span>
+          <strong style="font-size:13px;color:#ffffff;">#${w.id} • ${w.method} (${w.account_target})</strong>
+          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">User: ${w.user_id} ${w.telegram_username ? "(@" + w.telegram_username + ")" : ""}</div>
+          <div style="font-size:11.5px;color:#4ade80;font-weight:800;margin-top:2px;">Req: ${w.requested_pts} | Fee: ${w.fee_pts} | Net: ${w.net_pts} PTS</div>
         </div>
-        <div style="font-size:12px;color:#cbd5e1;font-weight:700;">${Number(sw.pts_balance).toLocaleString()} PTS</div>
-      `;
-      swBox.appendChild(div);
-    }
+        <div style="display:flex;gap:6px;">
+          <button class="btn-sm-ok" onclick="reviewWd(${w.id}, 'approve')">✓ Approve</button>
+          <button class="btn-sm-no" onclick="reviewWd(${w.id}, 'reject')">✕ Reject</button>
+        </div>
+      </div>
+    `).join("");
+  } else {
+    wdBox.innerHTML = `<div class="m-card-foot">কোনো পেন্ডিং উইথড্র রিকোয়েস্ট নেই।</div>`;
   }
 
+  // Verified Wallets
+  const wList = r.saved_wallets || [];
+  document.getElementById("wal-count-pill").textContent = `${wList.length} Saved`;
+  const walBox = document.getElementById("wal-list-box");
+  if (wList.length) {
+    walBox.innerHTML = wList.map(wl => `
+      <div class="list-row">
+        <div>
+          <strong style="font-size:13px;color:#38bdf8;">${wl.method}: ${wl.account_target}</strong>
+          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${wl.username} (${wl.user_id})</div>
+        </div>
+        <div style="font-size:12px;font-weight:800;color:#4ade80;">${Number(wl.pts_balance || 0).toLocaleString()} PTS</div>
+      </div>
+    `).join("");
+  } else {
+    walBox.innerHTML = `<div class="m-card-foot">কোনো ভেরিফায়েড ওয়ালেট পাওয়া যায়নি।</div>`;
+  }
+
+  // Note Khata
+  document.getElementById("nk-res-bal").textContent = Number(r.reserve_balance_pts || 0).toLocaleString() + " PTS";
+  document.getElementById("nk-tier3-pill").textContent = "Tier3 Units: " + Number(r.tier3_ad_units || 0).toLocaleString();
+  const nkBox = document.getElementById("nk-ledger-box");
+  if (r.note_khata && r.note_khata.length) {
+    nkBox.innerHTML = r.note_khata.map(n => `
+      <div class="list-row">
+        <div>
+          <strong style="font-size:12.5px;color:#facc15;">[${n.ref_id}] ${n.note_text}</strong>
+          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${n.entry_type} • ${n.method} • Net: ${n.net_pts} PTS</div>
+        </div>
+        <div style="font-size:12px;font-weight:800;color:#38bdf8;">Res: ${n.reserve_balance_pts}</div>
+      </div>
+    `).join("");
+  } else {
+    nkBox.innerHTML = `<div class="m-card-foot">কোনো নোট খাতা এন্ট্রি নেই।</div>`;
+  }
+
+  // Live Feed
+  const lfBox = document.getElementById("live-feed-box");
+  if (r.live_earnings && r.live_earnings.length) {
+    lfBox.innerHTML = r.live_earnings.map(item => `
+      <div class="list-row">
+        <div>
+          <strong style="font-size:12.5px;color:#ffffff;">${item.username} <span style="color:#64748b;font-weight:600;">(${item.user_id})</span></strong>
+          <div style="font-size:11px;color:#38bdf8;margin-top:2px;">Source: ${item.source_type}</div>
+        </div>
+        <div style="font-size:13px;font-weight:900;color:${item.pts_delta >= 0 ? "#4ade80" : "#f87171"};">
+          ${item.pts_delta >= 0 ? "+" : ""}${item.pts_delta} PTS
+        </div>
+      </div>
+    `).join("");
+  } else {
+    lfBox.innerHTML = `<div class="m-card-foot">এখনো কোনো লাইভ আর্নিং লগ নেই।</div>`;
+  }
+
+  // Control & Status Pills
   if (r.master_affiliate) {
-    document.getElementById("master-ref-link").value = r.master_affiliate.link || "";
-    document.getElementById("master-ref-meta").textContent =
-      `Master Code: ${r.master_affiliate.code} • Joined via Master Affiliate: ${r.master_affiliate.users_count}`;
+    document.getElementById("master-link-inp").value = r.master_affiliate.link;
+    document.getElementById("master-link-meta").textContent =
+      `Code: ${r.master_affiliate.code} • Joined via Master Link: ${r.master_affiliate.users_count}`;
   }
+  if (r.site_settings) {
+    const isMaint = Number(r.site_settings.maintenance_mode || 0) === 1;
+    const isNewOk = Number(r.site_settings.allow_new_users || 1) === 1;
+    document.getElementById("dot-site").classList.toggle("paused", isMaint);
+    document.getElementById("txt-site-status").textContent = isMaint ? "Site: Maintenance" : "Site: Live";
+    document.getElementById("dot-pay").classList.toggle("paused", !isNewOk);
+    document.getElementById("txt-pay-status").textContent = isNewOk ? "Payouts: Active" : "Signup: Paused";
 
-  if (r.site_settings && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "SELECT") {
-    document.getElementById("sc-maint").value = String(r.site_settings.maintenance_mode ?? 0);
-    document.getElementById("sc-newu").value = String(r.site_settings.allow_new_users ?? 1);
-    document.getElementById("sc-tpts").value = String(r.site_settings.task_reward_pts ?? 1);
-    document.getElementById("sc-gpts").value = String(r.site_settings.game_reward_pts ?? 2);
-    document.getElementById("sc-rpts").value = String(r.site_settings.referral_bonus_pts ?? 25);
-    document.getElementById("sc-ann").value = String(r.site_settings.announcement_text ?? "");
-  }
-
-  const wl = document.getElementById("w-list");
-  wl.innerHTML = "";
-  if (!r.pending_withdrawals.length) {
-    wl.innerHTML = `<div style="font-size:13px;color:#94a3b8;">কোনো পেন্ডিং উইথড্র নেই</div>`;
-  }
-  for (const w of r.pending_withdrawals) {
-    const tgInfo = w.telegram_id ? ` • TG ID: ${w.telegram_id}` : "";
-    const tgUser = w.telegram_username ? ` (@${w.telegram_username})` : "";
-    const d = document.createElement("div");
-    d.className = "item-row";
-    d.innerHTML = `
-      <div>
-        <strong>#${w.id} • ${w.user_id}${tgInfo}${tgUser} (${w.method})</strong><br/>
-        <span style="font-size:12px;color:#cbd5e1;">Target: ${w.account_target} • Req: ${w.requested_pts} PTS • Fee: ${w.fee_pts} • Net: ${w.net_pts} PTS</span>
-      </div>
-      <div style="display:flex;gap:8px;">
-        <button class="btn-3d btn-g" onclick="revW(${w.id},'approve')">Approve</button>
-        <button class="btn-3d btn-r" onclick="revW(${w.id},'reject')">Reject</button>
-      </div>
-    `;
-    wl.appendChild(d);
-  }
-
-  const nkl = document.getElementById("nk-list");
-  nkl.innerHTML = "";
-  for (const n of r.note_khata) {
-    const d = document.createElement("div");
-    d.className = "item-row";
-    d.innerHTML = `
-      <div>
-        <strong>[${n.entry_type}] ${n.note_text}</strong><br/>
-        <span style="font-size:12px;color:#cbd5e1;">Ref: ${n.ref_id} • Gross: ${n.gross_pts} • Fee: ${n.fee_pts} • Net: ${n.net_pts}</span>
-      </div>
-      <div style="font-size:13px;font-weight:800;color:#facc15;">Res: ${n.reserve_balance_pts} PTS</div>
-    `;
-    nkl.appendChild(d);
+    document.getElementById("sc-maint").value = String(r.site_settings.maintenance_mode || 0);
+    document.getElementById("sc-newu").value = String(r.site_settings.allow_new_users || 1);
+    document.getElementById("sc-tpts").value = r.site_settings.task_reward_pts || 1;
+    document.getElementById("sc-gpts").value = r.site_settings.game_reward_pts || 2;
+    document.getElementById("sc-rpts").value = r.site_settings.referral_bonus_pts || 25;
+    document.getElementById("sc-ann").value = r.site_settings.announcement_text || "";
   }
 }
 
-function copyMasterRef() {
-  const inp = document.getElementById("master-ref-link");
-  if (!inp.value) return admToast("আগে প্যানেল আনলক করুন");
-  inp.select();
-  navigator.clipboard?.writeText(inp.value);
-  admToast("Master Affiliate Link Copied!");
-}
-
-async function saveSiteControl() {
-  const r = await fetch("/api/admin/site-control", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Key": getKey() },
-    body: JSON.stringify({
-      maintenance_mode: Number(document.getElementById("sc-maint").value),
-      allow_new_users: Number(document.getElementById("sc-newu").value),
-      task_reward_pts: Number(document.getElementById("sc-tpts").value),
-      game_reward_pts: Number(document.getElementById("sc-gpts").value),
-      referral_bonus_pts: Number(document.getElementById("sc-rpts").value),
-      announcement_text: document.getElementById("sc-ann").value.trim(),
-    }),
-  }).then(x => x.json());
-  if (r.ok) {
-    admToast("Site control updated!");
-    loadPanel(false);
-  } else {
-    admToast(r.error || "Update failed");
-  }
-}
-
-async function adjustUserPts() {
-  const uid = document.getElementById("ub-uid").value.trim();
-  const delta = Number(document.getElementById("ub-delta").value || 0);
-  const r = await fetch("/api/admin/user-balance", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Key": getKey() },
-    body: JSON.stringify({ user_id: uid, delta_pts: delta }),
-  }).then(x => x.json());
-  if (r.ok) {
-    admToast(`User ${r.user_id} new balance: ${r.new_balance} PTS`);
-    loadPanel(false);
-  } else {
-    admToast(r.error || "Adjust failed");
-  }
-}
-
-async function revW(id, decision) {
+async function reviewWd(id, decision) {
+  const k = getKey();
   const r = await fetch("/api/admin/withdraw/review", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Key": getKey() },
+    headers: { "Content-Type": "application/json", "X-Admin-Key": k },
     body: JSON.stringify({ withdraw_id: id, decision }),
   }).then(x => x.json());
   if (r.ok) {
-    admToast(`Withdraw #${id} ${decision}d!`);
+    notifyAdm(`Withdraw #${id} ${r.status}`);
     loadPanel(false);
   } else {
-    admToast(r.error || "Error");
+    notifyAdm(r.error || "Error");
   }
 }
 
 async function addKhata() {
+  const k = getKey();
+  if (!k) return notifyAdm("আগে Admin Key দিয়ে আনলক করুন");
+  const payload = {
+    entry_type: document.getElementById("nk-type").value,
+    gross_pts: parseInt(document.getElementById("nk-gross").value || "0", 10),
+    fee_pts: parseInt(document.getElementById("nk-fee").value || "0", 10),
+    net_pts: parseInt(document.getElementById("nk-net").value || "0", 10),
+    note_text: document.getElementById("nk-note").value || "নোট খাতা এন্ট্রি",
+  };
   const r = await fetch("/api/admin/note-khata/add", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Key": getKey() },
-    body: JSON.stringify({
-      entry_type: document.getElementById("nk-type").value,
-      gross_pts: Number(document.getElementById("nk-gross").value || 0),
-      fee_pts: Number(document.getElementById("nk-fee").value || 0),
-      net_pts: Number(document.getElementById("nk-net").value || 0),
-      note_text: document.getElementById("nk-note").value || "নোট খাতা এন্ট্রি",
-    }),
+    headers: { "Content-Type": "application/json", "X-Admin-Key": k },
+    body: JSON.stringify(payload),
   }).then(x => x.json());
   if (r.ok) {
-    admToast("নোট খাতা আপডেট হয়েছে");
+    document.getElementById("nk-gross").value = "";
+    document.getElementById("nk-fee").value = "";
+    document.getElementById("nk-net").value = "";
+    document.getElementById("nk-note").value = "";
+    notifyAdm("নোট খাতায় সেভ হয়েছে");
     loadPanel(false);
   } else {
-    admToast(r.error || "Error");
+    notifyAdm(r.error || "Error");
   }
 }
 
+async function saveSiteControl() {
+  const k = getKey();
+  if (!k) return notifyAdm("আগে Admin Key দিয়ে আনলক করুন");
+  const payload = {
+    maintenance_mode: parseInt(document.getElementById("sc-maint").value || "0", 10),
+    allow_new_users: parseInt(document.getElementById("sc-newu").value || "1", 10),
+    task_reward_pts: parseInt(document.getElementById("sc-tpts").value || "1", 10),
+    game_reward_pts: parseInt(document.getElementById("sc-gpts").value || "2", 10),
+    referral_bonus_pts: parseInt(document.getElementById("sc-rpts").value || "25", 10),
+    announcement_text: document.getElementById("sc-ann").value.trim(),
+  };
+  const r = await fetch("/api/admin/site-control", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Admin-Key": k },
+    body: JSON.stringify(payload),
+  }).then(x => x.json());
+  if (r.ok) {
+    notifyAdm("Site settings saved");
+    loadPanel(false);
+  } else {
+    notifyAdm(r.error || "Error");
+  }
+}
+
+function copyMasterLink() {
+  const el = document.getElementById("master-link-inp");
+  el.select();
+  navigator.clipboard?.writeText(el.value);
+  notifyAdm("Master Referral Link copied!");
+}
+
 setInterval(() => {
-  if (PANEL_UNLOCKED && getKey()) {
+  if (UNLOCKED && getKey()) {
     loadPanel(false);
   }
 }, 5000);
@@ -4389,4 +4618,5 @@ def admin_panel():
 init_db()
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), debug=False)
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=False)
